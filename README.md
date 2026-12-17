@@ -32,6 +32,17 @@ This project was designed to demonstrate deep understanding of:
 
 ---
 
+## Web dashboard
+
+![Kinko web dashboard: layered sakura scene with parallax, animated balances, cash-flow chart and ledger insights](docs/screenshots/web/dashboard.gif)
+
+The Next.js dashboard (shown here for a business account) is built from real ledger data: balances count up,
+the cash-flow chart draws itself, insights are computed from the account's own entries, and a layered
+Japanese scene (Mount Fuji, a swaying sakura branch and falling petals) follows the pointer in parallax.
+All motion is disabled for users who prefer reduced motion.
+
+---
+
 ## Kinko Payments: the payment gateway
 
 Kinko started as a digital wallet: users deposit with a card (Stripe), transfer to each other and see a statement.
