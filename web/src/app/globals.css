@@ -59,3 +59,121 @@ body {
     @apply inline-flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-chip hover:text-kinko;
   }
 }
+
+/* ───────────────────────── Dashboard: Japanese theme ─────────────────────────
+ * Seigaiha (青海波) waves, the sakura tint and the motion used by the dashboard.
+ * Every animation is switched off for people who ask for reduced motion.
+ */
+@theme inline {
+  --color-sakura: #fff5f6; /* page background */
+  --color-sakura-100: #ffe9ec;
+  --color-sakura-200: #ffd6dc;
+  --color-sakura-300: #f9b4bf;
+}
+
+@layer components {
+  /* Seigaiha: concentric arcs, drawn as an SVG tile (no image request). */
+  .bg-seigaiha {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40' viewBox='0 0 80 40'%3E%3Cg fill='none' stroke='%23f2a7b1' stroke-width='1.2'%3E%3Cpath d='M0 40a20 20 0 0 1 40 0M6 40a14 14 0 0 1 28 0M12 40a8 8 0 0 1 16 0M40 40a20 20 0 0 1 40 0M46 40a14 14 0 0 1 28 0M52 40a8 8 0 0 1 16 0M-20 20a20 20 0 0 1 40 0M-14 20a14 14 0 0 1 28 0M-8 20a8 8 0 0 1 16 0M20 20a20 20 0 0 1 40 0M26 20a14 14 0 0 1 28 0M32 20a8 8 0 0 1 16 0M60 20a20 20 0 0 1 40 0M66 20a14 14 0 0 1 28 0M72 20a8 8 0 0 1 16 0'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 80px 40px;
+  }
+  .bg-seigaiha-light {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40' viewBox='0 0 80 40'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='.22' stroke-width='1.2'%3E%3Cpath d='M0 40a20 20 0 0 1 40 0M6 40a14 14 0 0 1 28 0M12 40a8 8 0 0 1 16 0M40 40a20 20 0 0 1 40 0M46 40a14 14 0 0 1 28 0M52 40a8 8 0 0 1 16 0M-20 20a20 20 0 0 1 40 0M-14 20a14 14 0 0 1 28 0M-8 20a8 8 0 0 1 16 0M20 20a20 20 0 0 1 40 0M26 20a14 14 0 0 1 28 0M32 20a8 8 0 0 1 16 0M60 20a20 20 0 0 1 40 0M66 20a14 14 0 0 1 28 0M72 20a8 8 0 0 1 16 0'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 64px 32px;
+  }
+
+  /* Dashboard panels: white, soft pink border, lifted shadow. */
+  .panel {
+    @apply rounded-2xl border border-sakura-100 bg-white/90 shadow-[0_1px_2px_rgba(208,28,28,0.04),0_8px_24px_-12px_rgba(208,28,28,0.18)] backdrop-blur-sm;
+  }
+  .panel-hover {
+    @apply transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgba(208,28,28,0.06),0_18px_36px_-16px_rgba(208,28,28,0.28)];
+  }
+}
+
+/* Entrance: panels rise in, one after the other (--delay set inline). */
+@keyframes kinko-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-rise {
+  animation: kinko-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* The sakura branch sways from where it is attached (top right). */
+@keyframes kinko-sway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.8deg); }
+}
+.animate-sway {
+  transform-origin: 92% 0%;
+  animation: kinko-sway 7s ease-in-out infinite;
+}
+@keyframes kinko-sway-soft {
+  0%, 100% { transform: rotate(1.2deg) translateY(0); }
+  50% { transform: rotate(-1.4deg) translateY(2px); }
+}
+.animate-sway-soft {
+  transform-origin: 10% 100%;
+  animation: kinko-sway-soft 9s ease-in-out infinite;
+}
+
+/* Falling petals: drift right to left across the top while they spin and fall. */
+@keyframes kinko-petal {
+  0% { transform: translate3d(0, -20px, 0) rotate(0deg); opacity: 0; }
+  8% { opacity: var(--petal-opacity, 0.9); }
+  85% { opacity: var(--petal-opacity, 0.9); }
+  100% { transform: translate3d(var(--petal-drift, -420px), var(--petal-fall, 260px), 0) rotate(var(--petal-spin, 540deg)); opacity: 0; }
+}
+@keyframes kinko-petal-flutter {
+  0%, 100% { transform: rotateX(0deg) rotateY(0deg); }
+  50% { transform: rotateX(55deg) rotateY(30deg); }
+}
+.petal {
+  animation: kinko-petal var(--petal-duration, 12s) linear infinite;
+  animation-delay: var(--petal-delay, 0s);
+}
+.petal > img {
+  animation: kinko-petal-flutter calc(var(--petal-duration, 12s) / 5) ease-in-out infinite;
+}
+
+/* Mist drifting in front of the mountain. */
+@keyframes kinko-mist {
+  0%, 100% { transform: translateX(0); opacity: 0.7; }
+  50% { transform: translateX(24px); opacity: 1; }
+}
+.animate-mist { animation: kinko-mist 14s ease-in-out infinite; }
+
+/* Chart lines draw themselves (paths use pathLength="1"). */
+@keyframes kinko-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+.animate-draw {
+  stroke-dasharray: 1;
+  animation: kinko-draw 1.6s cubic-bezier(0.6, 0, 0.2, 1) both;
+  animation-delay: var(--delay, 200ms);
+}
+@keyframes kinko-fade { from { opacity: 0; } to { opacity: 1; } }
+.animate-fade { animation: kinko-fade 1s ease both; animation-delay: var(--delay, 0ms); }
+
+/* A slow sheen across the Kinko card. */
+@keyframes kinko-sheen {
+  0% { transform: translateX(-120%) skewX(-20deg); }
+  60%, 100% { transform: translateX(260%) skewX(-20deg); }
+}
+.animate-sheen { animation: kinko-sheen 6s ease-in-out infinite; animation-delay: 1.2s; }
+
+@keyframes kinko-pulse-dot {
+  0% { r: 4; opacity: 1; }
+  100% { r: 12; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise, .animate-sway, .animate-sway-soft, .petal, .petal > img, .animate-mist,
+  .animate-draw, .animate-fade, .animate-sheen {
+    animation: none !important;
+  }
+  .petal { display: none; }
+}

@@ -32,6 +32,38 @@ This project was designed to demonstrate deep understanding of:
 
 ---
 
+## Web dashboard
+
+![Kinko web dashboard: layered sakura scene with parallax, animated balances, cash-flow chart and ledger insights](docs/screenshots/web/dashboard.gif)
+
+The user dashboard of the Next.js app (`http://localhost:3001/dashboard`, shown above for the business account
+**Demo Owner**). Every customer, individual or business, lands on this screen after logging in, and every number
+on it comes from the account's ledger:
+
+| Area | What it shows |
+| --- | --- |
+| **Hero** | A greeting over a layered Japanese scene (Mount Fuji, a swaying sakura branch and falling petals) that follows the pointer in parallax |
+| **Balance and spending** | Available balance, money received and spent in the last 30 days, and the share of income spent. Amounts count up on load and can be hidden with the eye button |
+| **Kinko account card** | The account number (masked) with a copy button, to receive transfers |
+| **Cash flow** | Income and expenses per day for 7, 14 or 30 days, with a tooltip per day |
+| **Insights** | Computed from the account's own entries: what was kept, spending as a share of income, the largest expense |
+| **Quick actions** | Transfer, Pay (payment code or QR), Deposit (card, via Stripe) and Statement |
+| **Latest transactions** | The last entries with category icons; "View all" opens the monthly statement |
+| **Kinko Payments banner** | Individuals: how to pay stores with Kinko. Businesses: create a charge and open the developer docs |
+
+**Business accounts** see the same dashboard plus a *Business* section in the sidebar and two extra quick actions:
+**Charges** (create and follow payment requests, refunds) and **API & webhooks** (API keys and webhook endpoints).
+All motion is switched off for users who prefer reduced motion.
+
+Demo logins (after `docker compose up`; the password for both is `password123`):
+
+| Account | Email |
+| --- | --- |
+| Individual (Dana Buyer) | `demo-buyer@example.com` |
+| Business (Demo Owner, "Acme Store") | `demo-store@example.com` |
+
+---
+
 ## Kinko Payments: the payment gateway
 
 Kinko started as a digital wallet: users deposit with a card (Stripe), transfer to each other and see a statement.
@@ -139,6 +171,45 @@ Charge lifecycle: `pending` → `paid` | `canceled` | `expired`. A paid charge c
 | **OpenAPI 3.1**: [backend/docs/openapi.yaml](backend/docs/openapi.yaml) (also served at `/api-docs/openapi.yaml` and `.json`) | Import it into Postman or Insomnia, or generate a client. A spec suite validates it against the real routes, error codes and responses, so it cannot drift from the code |
 | **Integration guide**: [docs/integrating-kinko.md](docs/integrating-kinko.md) | Step by step for another application: credentials, create a charge and redirect, receive and verify webhooks, refunds, test mode, errors |
 | **Gateway reference**: [backend/docs/payment-gateway.md](backend/docs/payment-gateway.md) | Exact behavior: authentication rules, lifecycle, webhook delivery and signatures, errors |
+
+### Interactive API reference
+
+![Kinko interactive API reference: the Charges section, Create a charge and List charges with request samples and responses](docs/screenshots/payment-gateway/api-docs.gif)
+
+**Address:** `http://localhost:3000/api-docs` (served by the Rails API; in production, `https://<your-api-host>/api-docs`).
+The raw spec is at `/api-docs/openapi.yaml` and `/api-docs/openapi.json`.
+
+**What is in it:** the Kinko Payments API, generated from [backend/docs/openapi.yaml](backend/docs/openapi.yaml)
+and branded with the Kinko identity:
+
+- **Introduction**: authentication, test mode, idempotency, the error shape and a "Try it now" walkthrough.
+- **Charges**: create, list, retrieve and cancel a charge, plus the public QR code of a payment code.
+- **Refunds**, **Test mode** (simulate a payment), **Checkout** and **Payer** (the hosted checkout and paying with Kinko).
+- **Dashboard** and **Webhooks**: webhook endpoints, deliveries, redelivery, secret rotation and the event payloads.
+- **Models**: every schema, including the error object and its codes.
+
+Every operation lists its parameters, body and responses, with request samples in curl, Node.js, Ruby, Python,
+PHP and more, and a **Test Request** button that sends a real call from the page.
+
+**Who can access it:** reading the reference is public: anyone with the link, no login needed. *Calling* the API
+needs a secret key, and only **business accounts** can create keys. A request with no key or a revoked key gets `401`
+(`authentication_required` / `invalid_api_key`); an individual account calling the merchant API gets `403`
+(`business_account_required`).
+
+**How to create an API key:**
+
+1. Log in to the web app with a business account (or register one at `http://localhost:3001/register`, choosing
+   *Business*).
+2. Open **API & webhooks** in the sidebar (`/dashboard/merchant/developers`).
+3. Give the key a name, choose **Test** (`kinko_sk_test_…`, never moves money) or **Live** (`kinko_sk_live_…`),
+   and click **Create key**.
+4. **Copy the key right away: it is shown only once.** Kinko stores only a SHA-256 digest of it. A lost key
+   cannot be recovered: revoke it and create a new one.
+5. Send it from your server as `Authorization: Bearer <key>`, or paste it under **Authentication** in
+   `/api-docs` to try requests from the browser (it stays in that browser only).
+
+Keys can be created and revoked only from a logged-in dashboard session, never with another API key, so a leaked
+key cannot mint new ones. Never put a secret key in a browser or a mobile app in production.
 
 ### Try it in 5 minutes
 
