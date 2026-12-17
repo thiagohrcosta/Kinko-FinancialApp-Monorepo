@@ -18,6 +18,15 @@ module GatewayHelpers
   def json
     JSON.parse(response.body)
   end
+
+  # The machine-readable code of a gateway error response.
+  def error_code
+    json.dig("error", "code")
+  end
+
+  def error_message
+    json.dig("error", "message")
+  end
 end
 
 RSpec.configure do |config|

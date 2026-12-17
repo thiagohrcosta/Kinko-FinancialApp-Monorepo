@@ -63,7 +63,7 @@ RSpec.describe Payments::PayPaymentRequest do
   it "refuses insufficient funds without changing anything" do
     big = create(:payment_request, merchant: merchant, amount_cents: 500_00)
 
-    expect { service.call(code: big.code, payer: payer) }.to raise_error(Accounts::InsufficientFunds)
+    expect { service.call(code: big.code, payer: payer) }.to raise_error(Payments::InsufficientFunds)
     expect(big.reload).to be_pending
     expect(balance_of(payer)).to eq(100_00)
     expect(endpoint.deliveries.count).to eq(0)

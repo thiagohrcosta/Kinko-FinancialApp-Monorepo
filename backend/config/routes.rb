@@ -6,6 +6,10 @@ Rails.application.routes.draw do
   # Can be used by load balancers and uptime monitors to verify that the app is live.
   get "up" => "rails/health#show", as: :rails_health_check
 
+  # Merchant API reference (OpenAPI 3.1, see docs/openapi.yaml)
+  get "api-docs", to: "api_docs#show"
+  get "api-docs/openapi.:format", to: "api_docs#spec", constraints: { format: /yaml|json/ }
+
   # Defines the root path route ("/")
   # root "posts#index"
   # namespace :api do
@@ -37,14 +41,26 @@ Rails.application.routes.draw do
         end
       end
 
+      # Hosted checkout page data (public, by payment code).
+      resources :checkout, only: [ :show ], param: :code, controller: "checkout" do
+        member { post :simulate }
+      end
+
       # Merchant side: Kinko API key (integrations) or business JWT (dashboard).
       namespace :merchant do
         resources :payment_requests, only: [ :index, :show, :create ] do
-          member { post :cancel }
+          member do
+            post :cancel
+            post :simulate_payment
+          end
+          resources :refunds, only: [ :index, :create ]
         end
         resources :api_keys, only: [ :index, :create, :destroy ]
         resource :webhook_endpoint, only: [ :show, :update, :destroy ] do
           post :rotate_secret
+        end
+        resources :webhook_deliveries, only: [] do
+          member { post :redeliver }
         end
       end
 

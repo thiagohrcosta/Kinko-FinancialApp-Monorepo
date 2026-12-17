@@ -5,8 +5,16 @@ Businesses use Kinko to charge their customers. A charge (`payment_request`) has
 Kinko debits the customer, credits the merchant's Kinko account and notifies the
 merchant by webhook.
 
-Merchants only ever use **Kinko API keys** (`kinko_sk_…`). They never get or use
-Stripe credentials.
+Merchants only ever use **Kinko API keys** (`kinko_sk_live_…`, or `kinko_sk_test_…` in
+test mode). They never get or use Stripe credentials.
+
+> **Integrating another application?** Start with the step-by-step guide
+> [docs/integrating-kinko.md](../../docs/integrating-kinko.md), the developer portal
+> (`/developers` in the web app) and the interactive API reference served by the API at
+> `/api-docs` (OpenAPI 3.1 in [openapi.yaml](openapi.yaml); paste a test key there and send
+> real requests). It covers the hosted checkout (`checkout_url`, `success_url`,
+> `cancel_url`), test mode, refunds and every error code. This page is the reference for
+> how the gateway behaves.
 
 ## Authentication
 
@@ -15,7 +23,7 @@ Stripe credentials.
 | API key (server-to-server) | `Authorization: Bearer kinko_sk_…` | `payment_requests` |
 | Dashboard session (JWT from `/api/v1/auth/login`) | `Authorization: Bearer <jwt>` | everything below, including `api_keys` and `webhook_endpoint` |
 
-* Only **business** accounts can use the merchant API (`403 Business account required`).
+* Only **business** accounts can use the merchant API (`403`, code `business_account_required`).
 * API keys **cannot** manage API keys or webhooks (`403`), so a leaked key cannot
   create new keys or redirect your webhooks.
 * Keys are shown **once**, at creation. Kinko stores only their SHA-256 digest.
@@ -117,16 +125,25 @@ and sends the webhook.
 
 Set your endpoint in the dashboard or with
 `PUT /api/v1/merchant/webhook_endpoint {"url": "https://…"}` (dashboard session only).
-The response includes the **signing secret** (`kinko_whsec_…`). Rotate it with
-`POST /api/v1/merchant/webhook_endpoint/rotate_secret`. `DELETE` disables delivery.
+The **signing secret** (`kinko_whsec_…`) is returned in full only when the endpoint is
+created and when you rotate it (`POST /api/v1/merchant/webhook_endpoint/rotate_secret`);
+`GET` shows it masked. After a rotation the previous secret keeps signing for 24 hours
+too (see below). `DELETE` disables delivery.
 
 Only public `https` URLs are accepted. URLs that resolve to private, loopback,
-link-local or CGNAT addresses are rejected when you save them and checked again
-before each delivery.
+link-local, CGNAT or other reserved addresses are rejected when you save them. Before
+each delivery the host is resolved again and the connection goes to that checked
+address (no DNS rebinding). In development, `http` and local hosts such as
+`host.docker.internal` are allowed so you can point Kinko at an app on your machine.
+
+Every delivery is listed in the dashboard (**Merchant → API keys & webhooks**) with its
+payload, attempts and your server's response code, and can be sent again
+(`POST /api/v1/merchant/webhook_deliveries/:id/redeliver`).
 
 ### Events
 
-`payment_request.paid`, `payment_request.canceled`, `payment_request.expired`
+`payment_request.paid`, `payment_request.canceled`, `payment_request.expired`,
+`payment_request.refunded`
 
 ```http
 POST /your/webhook HTTP/1.1
@@ -137,7 +154,9 @@ Kinko-Signature: t=1794015623,v1=5f2b…
 
 {
   "id": "evt_9ddcd2af-efab-4aed-b1c5-c0341f470a85",
+  "object": "event",
   "type": "payment_request.paid",
+  "livemode": true,
   "created_at": "2026-11-07T01:40:23Z",
   "data": { "id": "37ec22c2-…", "object": "payment_request", "status": "paid", "payer": { "account_uuid": "…", "name": "…" }, … }
 }
@@ -145,8 +164,9 @@ Kinko-Signature: t=1794015623,v1=5f2b…
 
 * `data` is the same object the API returns for the charge.
 * Answer with any `2xx` within 5 seconds. Other responses, timeouts and network
-  errors are retried with growing delays, up to 8 attempts. After that the
-  delivery is marked `failed`.
+  errors are retried after 1 min, 5 min, 30 min, 2 h, 6 h, 12 h and 24 h (with a
+  little jitter): 8 attempts over about 45 hours. After that the delivery is marked
+  `failed`; you can still resend it from the dashboard.
 * Deliveries can arrive more than once. Use `Kinko-Event-Id` (or `data.id` + `type`)
   to process each event only once.
 * A webhook is only sent once the payment is committed. A rolled-back payment never
@@ -157,18 +177,20 @@ Kinko-Signature: t=1794015623,v1=5f2b…
 `Kinko-Signature` is `t=<unix time>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">`,
 the same scheme as Stripe. Compute the HMAC over the **raw** request body with your
 signing secret, compare it in constant time, and reject timestamps more than
-5 minutes old.
+5 minutes old. For 24 hours after a secret rotation the header carries **two** `v1`
+values (new and previous secret): accept the event if any of them matches.
 
 Ruby:
 
 ```ruby
 def valid_kinko_signature?(raw_body, header, secret, tolerance: 300)
-  parts = header.to_s.split(",").filter_map { |kv| kv.split("=", 2) if kv.include?("=") }.to_h
-  t = Integer(parts["t"], exception: false)
-  return false unless t && parts["v1"] && (Time.now.to_i - t).abs <= tolerance
+  pairs = header.to_s.split(",").filter_map { |kv| kv.strip.split("=", 2) if kv.include?("=") }
+  t = Integer(pairs.find { |k, _| k == "t" }&.last, exception: false)
+  sigs = pairs.filter_map { |k, v| v if k == "v1" }
+  return false unless t && sigs.any? && (Time.now.to_i - t).abs <= tolerance
 
   expected = OpenSSL::HMAC.hexdigest("SHA256", secret, "#{t}.#{raw_body}")
-  OpenSSL.secure_compare(expected, parts["v1"])
+  sigs.any? { |sig| OpenSSL.secure_compare(expected, sig) }
 end
 ```
 
@@ -178,11 +200,12 @@ Node.js:
 import crypto from "node:crypto";
 
 export function validKinkoSignature(rawBody, header, secret, tolerance = 300) {
-  const parts = Object.fromEntries(header.split(",").map((kv) => kv.split("=", 2)));
-  const t = Number(parts.t);
-  if (!Number.isInteger(t) || !parts.v1 || Math.abs(Date.now() / 1000 - t) > tolerance) return false;
-  const expected = crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
-  return expected.length === parts.v1.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts.v1));
+  const pairs = header.split(",").map((kv) => kv.trim().split("="));
+  const t = Number(pairs.find(([k]) => k === "t")?.[1]);
+  const sigs = pairs.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!Number.isInteger(t) || sigs.length === 0 || Math.abs(Date.now() / 1000 - t) > tolerance) return false;
+  const expected = Buffer.from(crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex"));
+  return sigs.some((s) => s.length === expected.length && crypto.timingSafeEqual(expected, Buffer.from(s)));
 }
 ```
 
@@ -194,15 +217,27 @@ export function validKinkoSignature(rawBody, header, secret, tolerance = 300) {
 | `POST /api/v1/payment_requests/:code/pay` | Pays from the user's balance, **exactly once** (a repeated click returns the same success) |
 | `GET /api/v1/payment_requests/:code/qr` | QR code SVG (public) |
 
-The web app has this flow under **Pay** (`/dashboard/pay`, or `/dashboard/pay?code=…`).
+The web app has this flow under **Pay** (`/dashboard/pay`, or `/dashboard/pay?code=…`) and
+as the hosted checkout (`/pay/<code>`, the charge's `checkout_url`), and the mobile app
+under the **Pay** tab. All of them call these endpoints, so a payment made in any of
+them shows up the same everywhere.
 
 ## Errors
 
-| Status | When |
+Every error has the same shape. Match on `code`; `message` is for humans and may change.
+
+```json
+{ "error": { "type": "invalid_request_error", "code": "parameter_missing", "message": "Missing parameter: amount_cents", "param": "amount_cents" } }
+```
+
+| Status | Codes |
 | --- | --- |
-| `400` | Missing parameter (`{"error": "Missing parameter: amount_cents"}`) |
-| `401` | No credential, invalid or revoked API key, invalid or expired JWT |
-| `403` | Not a business account, or an API key used on a session-only endpoint |
-| `404` | Charge not found (or it belongs to another merchant) |
-| `409` | `Idempotency-Key` reused with different parameters; charge already paid by someone else |
-| `422` | Invalid input, invalid payment code, insufficient funds, charge expired/canceled/not cancelable, paying your own charge |
+| `400` | `parameter_missing` |
+| `401` | `authentication_required`, `invalid_api_key`, `invalid_token` |
+| `403` | `business_account_required`, `session_required` |
+| `404` | `resource_missing` (not found, another merchant's, or the other mode's) |
+| `409` | `idempotency_conflict`, `already_paid` |
+| `422` | `parameter_invalid`, `validation_failed` (with `details`), `invalid_payment_code`, `expired`, `canceled`, `not_cancelable`, `own_payment_request`, `insufficient_funds`, `test_mode_charge`, `live_mode_charge`, `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund` |
+
+The full list, with descriptions, is the `ErrorCode` schema in [openapi.yaml](openapi.yaml); a
+spec checks it against the codes the code can raise.

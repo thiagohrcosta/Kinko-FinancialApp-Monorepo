@@ -13,11 +13,12 @@ function IconBubble({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const [state, formAction, pending] = useActionState(login, initialState);
 
   return (
     <form action={formAction}>
+      {next && <input type="hidden" name="next" value={next} />}
       <label className="flex items-center gap-2.5 px-1.5 py-1">
         <IconBubble>
           <span className="size-2 rounded-full bg-current" />

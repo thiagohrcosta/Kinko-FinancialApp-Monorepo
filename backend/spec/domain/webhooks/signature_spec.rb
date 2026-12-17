@@ -32,4 +32,15 @@ RSpec.describe Webhooks::Signature do
     expect(described_class.valid?(body, header, secret, now: now + 301)).to be(false)
     expect(described_class.valid?(body, header, secret, now: now - 301)).to be(false)
   end
+
+  describe "during a secret rotation" do
+    it "signs with every secret and verifies with any of them" do
+      header = described_class.header(body, [ "new_secret", "old_secret" ], timestamp: now)
+
+      expect(header.split(",").size).to eq(3)
+      expect(described_class.valid?(body, header, "new_secret", now: now)).to be(true)
+      expect(described_class.valid?(body, header, "old_secret", now: now)).to be(true)
+      expect(described_class.valid?(body, header, "other", now: now)).to be(false)
+    end
+  end
 end

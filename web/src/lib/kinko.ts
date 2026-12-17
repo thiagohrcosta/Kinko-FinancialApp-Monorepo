@@ -105,6 +105,7 @@ export type MerchantSummary = { name: string; sector: string | null; account_uui
 
 export type PaymentPreview = {
   code: string;
+  livemode: boolean;
   status: PaymentRequestStatus;
   amount_cents: number;
   currency: string;
@@ -128,6 +129,8 @@ export type PaymentResult = {
   currency: string;
   paid_at: string;
   merchant: MerchantSummary;
+  /** Hosted checkout: the merchant's success_url with ?payment_request=<id>, or null. */
+  success_redirect_url: string | null;
 };
 
 export function getPaymentPreview(code: string) {
@@ -138,55 +141,124 @@ export function payPaymentRequest(code: string) {
   return authFetch<PaymentResult>(`/api/v1/payment_requests/${encodeURIComponent(code)}/pay`, { method: "POST" });
 }
 
+// ---- Payment gateway: hosted checkout (public) -------------------------------
+
+export type Checkout = {
+  object: "checkout";
+  code: string;
+  livemode: boolean;
+  status: PaymentRequestStatus;
+  amount_cents: number;
+  currency: string;
+  description: string;
+  expires_at: string;
+  paid_at: string | null;
+  merchant: { name: string; sector: string | null };
+  success_redirect_url: string | null;
+  cancel_redirect_url: string | null;
+};
+
+/** Public: the payment code is the credential. */
+export function getCheckout(code: string) {
+  return publicFetch<Checkout>(`/api/v1/checkout/${encodeURIComponent(code)}`);
+}
+
+/** Test mode charges only: pays them without a Kinko account. */
+export function simulateCheckout(code: string) {
+  return publicFetch<Checkout>(`/api/v1/checkout/${encodeURIComponent(code)}/simulate`, { method: "POST" });
+}
+
 // ---- Payment gateway: merchant side ----------------------------------------
+
+/** Live or test data in the merchant dashboard (?mode=test on the API). */
+export type Mode = "live" | "test";
+
+function withMode(path: string, mode: Mode) {
+  if (mode === "live") return path;
+  return `${path}${path.includes("?") ? "&" : "?"}mode=test`;
+}
+
+export type Refund = {
+  id: string;
+  object: "refund";
+  livemode: boolean;
+  amount_cents: number;
+  currency: string;
+  reason: string | null;
+  status: "succeeded";
+  created_at: string;
+};
 
 export type Charge = {
   id: string;
   object: "payment_request";
+  livemode: boolean;
   code: string;
   status: PaymentRequestStatus;
   amount_cents: number;
   fee_cents: number;
+  amount_refunded_cents: number;
+  refunded: boolean;
   currency: string;
   description: string;
   external_reference: string | null;
   metadata: Record<string, string>;
+  checkout_url: string;
+  success_url: string | null;
+  cancel_url: string | null;
   expires_at: string;
   paid_at: string | null;
   canceled_at: string | null;
   payer: { account_uuid: string; name: string } | null;
+  refunds: Refund[];
   created_at: string;
+  updated_at: string;
 };
 
 export type ApiKey = {
   id: number;
   name: string;
+  livemode: boolean;
   masked_key: string;
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
 };
 
-export type WebhookEndpoint = { url: string; active: boolean; signing_secret: string; updated_at: string };
+export type WebhookEndpoint = {
+  url: string;
+  active: boolean;
+  masked_signing_secret: string;
+  /** Only in the responses that create the endpoint or rotate its secret. */
+  signing_secret?: string;
+  updated_at: string;
+};
 
 export type WebhookDeliveryRow = {
   id: string;
+  event_id: string;
   event_type: string;
+  livemode: boolean;
   status: "pending" | "succeeded" | "failed";
   attempts: number;
   last_response_code: number | null;
   last_error: string | null;
   created_at: string;
   delivered_at: string | null;
+  /** Exactly the JSON body Kinko POSTed to the webhook URL. */
+  payload: Record<string, unknown>;
 };
 
-export function listCharges(status?: PaymentRequestStatus) {
+export function listCharges(mode: Mode = "live", status?: PaymentRequestStatus) {
   const qs = status ? `?status=${status}` : "";
-  return authFetch<{ data: Charge[]; limit: number; offset: number }>(`/api/v1/merchant/payment_requests${qs}`);
+  return authFetch<{ data: Charge[]; limit: number; offset: number }>(withMode(`/api/v1/merchant/payment_requests${qs}`, mode));
 }
 
-export function createCharge(input: { amount_cents: number; description: string; external_reference?: string; expires_in?: number }) {
-  return authFetch<Charge>("/api/v1/merchant/payment_requests", {
+export function createCharge(
+  input: { amount_cents: number; description: string; external_reference?: string; expires_in?: number },
+  mode: Mode = "live",
+) {
+  return authFetch<Charge>(withMode("/api/v1/merchant/payment_requests", mode), {
     method: "POST",
     body: JSON.stringify(input),
     // A double submit of the same form returns the same charge.
@@ -194,18 +266,39 @@ export function createCharge(input: { amount_cents: number; description: string;
   });
 }
 
-export function cancelCharge(id: string) {
-  return authFetch<Charge>(`/api/v1/merchant/payment_requests/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+export function cancelCharge(id: string, mode: Mode = "live") {
+  return authFetch<Charge>(withMode(`/api/v1/merchant/payment_requests/${encodeURIComponent(id)}/cancel`, mode), { method: "POST" });
+}
+
+export function simulateChargePayment(id: string) {
+  return authFetch<Charge>(withMode(`/api/v1/merchant/payment_requests/${encodeURIComponent(id)}/simulate_payment`, "test"), {
+    method: "POST",
+  });
+}
+
+/** No amount: refunds everything not refunded yet. */
+export function refundCharge(id: string, mode: Mode, input: { amount_cents?: number; reason?: string }, idempotencyKey: string) {
+  return authFetch<Refund>(withMode(`/api/v1/merchant/payment_requests/${encodeURIComponent(id)}/refunds`, mode), {
+    method: "POST",
+    body: JSON.stringify(input),
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+}
+
+export function redeliverWebhook(deliveryId: string) {
+  return authFetch<WebhookDeliveryRow>(`/api/v1/merchant/webhook_deliveries/${encodeURIComponent(deliveryId)}/redeliver`, {
+    method: "POST",
+  });
 }
 
 export function listApiKeys() {
   return authFetch<ApiKey[]>("/api/v1/merchant/api_keys");
 }
 
-export function createApiKey(name: string) {
+export function createApiKey(name: string, livemode = true) {
   return authFetch<ApiKey & { secret: string }>("/api/v1/merchant/api_keys", {
     method: "POST",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, livemode }),
   });
 }
 

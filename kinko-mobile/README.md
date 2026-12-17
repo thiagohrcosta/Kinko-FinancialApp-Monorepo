@@ -25,6 +25,17 @@ In the output, you'll find options to open the app in a
 
 You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
+## Kinko backend
+
+The app talks to the same API as the web app (`EXPO_PUBLIC_API_URL`, default `http://localhost:3000`), so the same
+account shows the same balance, statement and payments on both. Start the backend with `docker compose up` from the
+monorepo root.
+
+* Android emulator: `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000`. Physical device: your machine's LAN IP, or
+  `adb reverse tcp:3000 tcp:3000` and `localhost`.
+* In a browser (`npx expo start --web`, http://localhost:8081): the backend allows this origin in development
+  (`KINKO_CORS_ORIGINS`). The insight chart loads Skia's CanvasKit (WebAssembly) from jsDelivr on the web.
+
 ## Get a fresh project
 
 When you're ready, run:

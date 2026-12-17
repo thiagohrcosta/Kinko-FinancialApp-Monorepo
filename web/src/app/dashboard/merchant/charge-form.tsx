@@ -2,14 +2,15 @@
 
 import { useActionState, useState } from "react";
 import { formatCurrency } from "@/lib/format";
+import type { Mode } from "@/lib/kinko";
 import { formatPaymentCode } from "@/lib/payment-code";
 import { createChargeAction, type CreateChargeState } from "./actions";
 
 const initialState: CreateChargeState = { status: "idle" };
 
-export function ChargeForm() {
+export function ChargeForm({ mode = "live" }: { mode?: Mode }) {
   const [round, setRound] = useState(0);
-  return <ChargeFormInner key={round} onReset={() => setRound((r) => r + 1)} />;
+  return <ChargeFormInner key={`${mode}-${round}`} mode={mode} onReset={() => setRound((r) => r + 1)} />;
 }
 
 function CopyText({ value, label }: { value: string; label: string }) {
@@ -33,7 +34,7 @@ function CopyText({ value, label }: { value: string; label: string }) {
   );
 }
 
-function ChargeFormInner({ onReset }: { onReset: () => void }) {
+function ChargeFormInner({ mode, onReset }: { mode: Mode; onReset: () => void }) {
   const [state, formAction, pending] = useActionState(createChargeAction, initialState);
 
   if (state.status === "success") {
@@ -48,6 +49,7 @@ function ChargeFormInner({ onReset }: { onReset: () => void }) {
         <p className="select-all break-all rounded-xl bg-chip px-3 py-2 font-mono text-sm">{formatPaymentCode(charge.code)}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
           <CopyText value={charge.code} label="Copy code" />
+          <CopyText value={charge.checkout_url} label="Copy checkout link" />
           <button type="button" onClick={onReset} className="btn-outline">
             New charge
           </button>
@@ -59,7 +61,8 @@ function ChargeFormInner({ onReset }: { onReset: () => void }) {
   const v = state.status === "error" ? state.values : undefined;
   return (
     <form action={formAction} className="card space-y-4 p-5">
-      <h2 className="font-bold">New charge</h2>
+      <input type="hidden" name="mode" value={mode} />
+      <h2 className="font-bold">New {mode === "test" ? "test " : ""}charge</h2>
       <div>
         <label htmlFor="amount" className="field-label">
           Amount (USD)

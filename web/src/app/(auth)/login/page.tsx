@@ -1,8 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { safeInternalPath } from "@/lib/redirects";
 import { LoginForm } from "./login-form";
 import { ExpiredNotice } from "./expired-notice";
+
+async function LoginFormWithNext({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
+  const next = safeInternalPath((await searchParams).next);
+  return (
+    <>
+      {next?.startsWith("/pay/") && (
+        <p className="mb-3 rounded-xl bg-chip px-3 py-2 text-sm text-ink-soft">Log in to finish your payment.</p>
+      )}
+      <LoginForm next={next ?? undefined} />
+    </>
+  );
+}
 
 export const metadata: Metadata = { title: "Log In · Kinko" };
 
@@ -20,7 +33,9 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <Suspense>
             <ExpiredNotice searchParams={searchParams} />
           </Suspense>
-          <LoginForm />
+          <Suspense fallback={<LoginForm />}>
+            <LoginFormWithNext searchParams={searchParams} />
+          </Suspense>
         </div>
         <p className="mt-4 text-center text-sm text-ink-soft">
           Don&apos;t have an account?{" "}

@@ -2,6 +2,9 @@ module Api
   module V1
     module Merchant
       # The merchant's single webhook endpoint (singular resource).
+      #
+      # The plain signing secret is only returned when the endpoint is created
+      # and when it is rotated. Every other response shows it masked.
       class WebhookEndpointsController < ApplicationController
         include MerchantAuthenticatable
         merchant_session_only!
@@ -11,34 +14,27 @@ module Api
           endpoint = current_merchant.webhook_endpoint
           return render json: { endpoint: nil, deliveries: [] } unless endpoint
 
-          deliveries = endpoint.deliveries.order(created_at: :desc).limit(20).map do |d|
-            { id: d.payload["id"], event_type: d.event_type, status: d.status, attempts: d.attempts,
-              last_response_code: d.last_response_code, last_error: d.last_error,
-              created_at: d.created_at.iso8601, delivered_at: d.delivered_at&.iso8601 }
-          end
-          render json: { endpoint: endpoint, deliveries: deliveries }
+          deliveries = endpoint.deliveries.order(created_at: :desc, id: :desc).limit(20)
+          render json: { endpoint: endpoint.as_json, deliveries: deliveries.map(&:as_json) }
         end
 
         # PUT /api/v1/merchant/webhook_endpoint  { url }
         def update
           endpoint = current_merchant.webhook_endpoint || current_merchant.build_webhook_endpoint
+          created = endpoint.new_record?
           endpoint.assign_attributes(url: params.require(:url).to_s.strip, active: true)
-          if endpoint.save
-            render json: { endpoint: endpoint }
-          else
-            render json: { errors: endpoint.errors.full_messages }, status: :unprocessable_entity
-          end
-        rescue ActionController::ParameterMissing => e
-          render json: { error: "Missing parameter: #{e.param}" }, status: :bad_request
+          endpoint.save!
+          render json: { endpoint: created ? endpoint.as_json_with_secret : endpoint.as_json }
         end
 
         # POST /api/v1/merchant/webhook_endpoint/rotate_secret
+        # The previous secret keeps signing deliveries for 24 h.
         def rotate_secret
           endpoint = current_merchant.webhook_endpoint
-          return render json: { error: "Webhook endpoint not configured" }, status: :not_found unless endpoint
+          raise ActiveRecord::RecordNotFound.new("Webhook endpoint not found", "WebhookEndpoint") unless endpoint
 
           endpoint.rotate_secret!
-          render json: { endpoint: endpoint }
+          render json: { endpoint: endpoint.as_json_with_secret }
         end
 
         # DELETE /api/v1/merchant/webhook_endpoint  (disables delivery)

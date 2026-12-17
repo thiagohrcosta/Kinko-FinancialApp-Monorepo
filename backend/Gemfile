@@ -51,6 +51,9 @@ group :development, :test do
   # Test data factories [https://github.com/thoughtbot/factory_bot_rails]
   gem "factory_bot_rails"
 
+  # Validates docs/openapi.yaml and checks real API responses against it
+  gem "json_schemer", require: false
+
   # Code coverage for specs [https://github.com/simplecov-ruby/simplecov]
   gem "simplecov", require: false
 

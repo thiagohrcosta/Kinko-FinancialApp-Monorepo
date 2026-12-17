@@ -24,10 +24,11 @@ RSpec.describe "Merchant API authentication", type: :request do
     it "rejects a missing header, an unknown key and a revoked key with 401" do
       get "/api/v1/merchant/payment_requests"
       expect(response).to have_http_status(:unauthorized)
+      expect(error_code).to eq("authentication_required")
 
       get "/api/v1/merchant/payment_requests", headers: { "Authorization" => "Bearer kinko_sk_#{'x' * 40}" }
       expect(response).to have_http_status(:unauthorized)
-      expect(json["error"]).to eq("Invalid API key")
+      expect(json["error"]).to include("type" => "authentication_error", "code" => "invalid_api_key")
 
       key.revoke!
       get "/api/v1/merchant/payment_requests", headers: api_key_headers(key)
@@ -42,7 +43,8 @@ RSpec.describe "Merchant API authentication", type: :request do
     it "rejects individual (non-business) users with 403" do
       get "/api/v1/merchant/payment_requests", headers: jwt_headers(create(:user))
       expect(response).to have_http_status(:forbidden)
-      expect(json["error"]).to eq("Business account required")
+      expect(json["error"]).to include("type" => "permission_error", "code" => "business_account_required",
+                                       "message" => "Business account required")
     end
 
     it "rejects a key whose owner is no longer a business account" do

@@ -55,6 +55,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function blocker(p: PaymentPreview): string | null {
+  if (!p.livemode) return "This is a test charge: it can't be paid with real balance.";
   if (p.payer.already_paid_by_you) return "You already paid this charge.";
   if (p.status === "paid") return "This charge has already been paid.";
   if (p.status === "canceled") return "The merchant canceled this charge.";

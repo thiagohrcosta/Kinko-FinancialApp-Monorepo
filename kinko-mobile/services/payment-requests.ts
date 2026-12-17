@@ -9,6 +9,8 @@ export type MerchantSummary = { name: string; sector: string | null; account_uui
 
 export type PaymentPreview = {
   code: string;
+  /** false for a merchant's test charge, which can't be paid with real balance. */
+  livemode: boolean;
   status: PaymentRequestStatus;
   amount_cents: number;
   currency: string;
@@ -32,17 +34,20 @@ export type PaymentResult = {
   currency: string;
   paid_at: string;
   merchant: MerchantSummary;
+  success_redirect_url?: string | null;
 };
 
-// Backend error → message shown to the payer
+// Backend error code ({ error: { code, message } }) → message shown to the payer.
+// Codes are stable; the backend's English messages are not matched on.
 const MESSAGES: Record<string, string> = {
-  'Insufficient funds': "You don't have enough balance to pay this charge.",
-  'Payment request already paid': 'This charge has already been paid.',
-  'Payment request expired': 'This charge has expired. Ask the merchant for a new code.',
-  'Payment request canceled': 'The merchant canceled this charge.',
-  'Cannot pay your own payment request': "You can't pay your own charge.",
-  'Invalid payment code': 'This payment code is not valid.',
-  'Payment request not found': "We couldn't find a charge for this code.",
+  insufficient_funds: "You don't have enough balance to pay this charge.",
+  already_paid: 'This charge has already been paid.',
+  expired: 'This charge has expired. Ask the merchant for a new code.',
+  canceled: 'The merchant canceled this charge.',
+  own_payment_request: "You can't pay your own charge.",
+  invalid_payment_code: 'This payment code is not valid.',
+  resource_missing: "We couldn't find a charge for this code.",
+  test_mode_charge: "This is a test charge: it can't be paid with real balance.",
 };
 
 export class PaymentError extends Error {
@@ -55,8 +60,8 @@ export class PaymentError extends Error {
 function toPaymentError(error: unknown, fallback: string): PaymentError {
   if (isAxiosError(error)) {
     if (!error.response) return new PaymentError('Could not reach the server. Check your connection.');
-    const backend = error.response.data?.error;
-    return new PaymentError(MESSAGES[backend] ?? fallback, error.response.status);
+    const code = error.response.data?.error?.code;
+    return new PaymentError((typeof code === 'string' && MESSAGES[code]) || fallback, error.response.status);
   }
   return new PaymentError(fallback);
 }
@@ -96,6 +101,7 @@ export async function payPaymentRequest(code: string): Promise<PaymentResult> {
 
 /** Why the payer can't pay this charge, or null when it can be paid. */
 export function paymentBlocker(p: PaymentPreview): string | null {
+  if (p.livemode === false) return MESSAGES.test_mode_charge;
   if (p.payer.already_paid_by_you) return 'You already paid this charge.';
   if (p.status === 'paid') return 'This charge has already been paid.';
   if (p.status === 'canceled') return 'The merchant canceled this charge.';

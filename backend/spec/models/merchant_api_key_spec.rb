@@ -7,7 +7,8 @@ RSpec.describe MerchantApiKey, type: :model do
     it "returns the plain key once and stores only its SHA-256 digest" do
       key = described_class.issue!(user: merchant, name: "Production")
 
-      expect(key.plain_token).to match(/\Akinko_sk_[A-Za-z0-9]{40}\z/)
+      expect(key.plain_token).to match(/\Akinko_sk_live_[A-Za-z0-9]{40}\z/)
+      expect(key.livemode).to be(true)
       expect(key.token_digest).to eq(OpenSSL::Digest::SHA256.hexdigest(key.plain_token))
       expect(key.last4).to eq(key.plain_token[-4..])
       expect(described_class.find(key.id).plain_token).to be_nil
@@ -66,7 +67,23 @@ RSpec.describe MerchantApiKey, type: :model do
     key = described_class.issue!(user: merchant, name: "Production")
     json = key.as_json
 
-    expect(json.keys).to contain_exactly(:id, :name, :masked_key, :created_at, :last_used_at, :revoked_at)
-    expect(json[:masked_key]).to eq("kinko_sk_…#{key.last4}")
+    expect(json.keys).to contain_exactly(:id, :name, :livemode, :masked_key, :created_at, :last_used_at, :revoked_at)
+    expect(json[:masked_key]).to eq("kinko_sk_live_…#{key.last4}")
+  end
+
+  it "issues test keys with their own prefix" do
+    key = described_class.issue!(user: merchant, name: "Sandbox", livemode: false)
+
+    expect(key.plain_token).to match(/\Akinko_sk_test_[A-Za-z0-9]{40}\z/)
+    expect(key.masked).to eq("kinko_sk_test_…#{key.last4}")
+    expect(described_class.authenticate(key.plain_token)).to eq(key)
+  end
+
+  it "still accepts and masks legacy keys (kinko_sk_ without a mode) as live" do
+    token = "kinko_sk_#{'a' * 40}"
+    key = described_class.create!(user: merchant, name: "Legacy", token_digest: described_class.digest(token), last4: "aaaa")
+
+    expect(described_class.authenticate(token)).to eq(key)
+    expect(key).to have_attributes(livemode: true, masked: "kinko_sk_…aaaa")
   end
 end

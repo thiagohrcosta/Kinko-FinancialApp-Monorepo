@@ -3,6 +3,7 @@
 import { redirect, unstable_rethrow } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { login as apiLogin } from "@/lib/kinko";
+import { safeInternalPath } from "@/lib/redirects";
 import { createSession } from "@/lib/session";
 
 export type LoginState = { error?: string; email?: string };
@@ -10,6 +11,8 @@ export type LoginState = { error?: string; email?: string };
 export async function login(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
+  // e.g. back to the hosted checkout (/pay/<code>) after logging in
+  const next = safeInternalPath(formData.get("next"));
 
   if (!email || !password) {
     return { error: "Please enter both email and password.", email };
@@ -27,5 +30,5 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     return { error: "We couldn't reach the server. Please try again.", email };
   }
 
-  redirect("/dashboard");
+  redirect(next ?? "/dashboard");
 }

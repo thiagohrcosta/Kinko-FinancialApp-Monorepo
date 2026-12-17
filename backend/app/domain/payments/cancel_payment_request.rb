@@ -6,8 +6,7 @@ module Payments
         raise NotCancelable unless payment_request.pending? && !payment_request.expired_now?
 
         payment_request.update!(status: "canceled", canceled_at: Time.current)
-        WebhookDelivery.enqueue_for(user: payment_request.merchant_user, event_type: "payment_request.canceled",
-                                    data: payment_request.as_merchant_json)
+        payment_request.notify_merchant("payment_request.canceled")
       end
       payment_request
     end

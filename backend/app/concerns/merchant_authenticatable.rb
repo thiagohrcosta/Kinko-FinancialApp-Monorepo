@@ -5,9 +5,14 @@
 #
 # Controllers that manage credentials (API keys, webhook secrets) call
 # `merchant_session_only!` so a leaked API key cannot mint new keys.
+#
+# Mode: a live key (kinko_sk_live_…) only sees live charges and a test key
+# (kinko_sk_test_…) only test charges. The dashboard picks the mode with
+# ?mode=test (default live).
 module MerchantAuthenticatable
   extend ActiveSupport::Concern
   include Authenticatable
+  include GatewayErrorRendering
 
   included do
     skip_before_action :authenticate_user!
@@ -29,7 +34,10 @@ module MerchantAuthenticatable
 
     if token&.start_with?(MerchantApiKey::PREFIX)
       @current_api_key = MerchantApiKey.authenticate(token)
-      return render json: { error: "Invalid API key" }, status: :unauthorized unless @current_api_key
+      unless @current_api_key
+        return render_gateway_error(:unauthorized, "authentication_error", "invalid_api_key",
+                                    "Invalid or revoked API key")
+      end
 
       @current_api_key.touch_last_used!
       @current_user = @current_api_key.user
@@ -38,11 +46,23 @@ module MerchantAuthenticatable
       return if performed?
     end
 
-    render json: { error: "Business account required" }, status: :forbidden unless current_user.business?
+    return if current_user.business?
+
+    render_gateway_error(:forbidden, "permission_error", "business_account_required", "Business account required")
   end
 
   def require_session!
-    render json: { error: "This endpoint requires a dashboard session, not an API key" }, status: :forbidden if current_api_key
+    return unless current_api_key
+
+    render_gateway_error(:forbidden, "permission_error", "session_required",
+                         "This endpoint requires a dashboard session, not an API key")
+  end
+
+  # true: live data; false: test data.
+  def livemode
+    return current_api_key.livemode if current_api_key
+
+    params[:mode] != "test"
   end
 
   def current_merchant

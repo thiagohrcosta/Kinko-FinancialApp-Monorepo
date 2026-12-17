@@ -50,14 +50,77 @@ RSpec.describe "Api::V1::Merchant::PaymentRequests", type: :request do
     it "validates input" do
       post "/api/v1/merchant/payment_requests", params: params.except(:amount_cents), headers: headers, as: :json
       expect(response).to have_http_status(:bad_request)
-      expect(json["error"]).to eq("Missing parameter: amount_cents")
+      expect(json["error"]).to eq("type" => "invalid_request_error", "code" => "parameter_missing",
+                                  "message" => "Missing parameter: amount_cents", "param" => "amount_cents")
 
       post "/api/v1/merchant/payment_requests", params: params.merge(amount_cents: 10.5), headers: headers, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
 
       post "/api/v1/merchant/payment_requests", params: params.merge(expires_in: "soon"), headers: headers, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(json["error"]).to match(/expires_in/)
+      expect(json["error"]).to include("code" => "parameter_invalid", "param" => "expires_in")
+      expect(error_message).to match(/expires_in/)
+    end
+  end
+
+  describe "Idempotency-Key fingerprint" do
+    let(:idem) { headers.merge("Idempotency-Key" => "order-1001") }
+    let(:full) { params.merge(metadata: { a: "1", b: "2" }, expires_in: 3600, success_url: "https://shop.example/ok") }
+
+    it "replays when every parameter matches, whatever the metadata key order" do
+      post "/api/v1/merchant/payment_requests", params: full, headers: idem, as: :json
+      first = json["id"]
+      post "/api/v1/merchant/payment_requests", params: full.merge(metadata: { b: "2", a: "1" }, expires_in: "3600"),
+                                                headers: idem, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(json["id"]).to eq(first)
+    end
+
+    {
+      metadata: { a: "1", b: "changed" },
+      expires_in: 7200,
+      success_url: "https://shop.example/other",
+      cancel_url: "https://shop.example/cart",
+      description: "Another order",
+      external_reference: "ord_9"
+    }.each do |field, value|
+      it "returns 409 when #{field} differs on replay" do
+        post "/api/v1/merchant/payment_requests", params: full, headers: idem, as: :json
+        post "/api/v1/merchant/payment_requests", params: full.merge(field => value), headers: idem, as: :json
+
+        expect(response).to have_http_status(:conflict)
+        expect(json["error"]).to include("type" => "idempotency_error", "code" => "idempotency_conflict")
+        expect(PaymentRequest.count).to eq(1)
+      end
+    end
+
+    it "still replays charges created before fingerprints existed" do
+      post "/api/v1/merchant/payment_requests", params: params, headers: idem, as: :json
+      PaymentRequest.last.update_columns(request_fingerprint: nil)
+
+      post "/api/v1/merchant/payment_requests", params: params, headers: idem, as: :json
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
+  describe "GET /api/v1/merchant/payment_requests?updated_since=" do
+    it "lists only charges changed since the given time, for reconciliation without webhooks" do
+      old = create(:payment_request, merchant: merchant)
+      old.update_columns(updated_at: 2.days.ago)
+      recent = create(:payment_request, merchant: merchant)
+
+      get "/api/v1/merchant/payment_requests", params: { updated_since: 1.day.ago.iso8601 }, headers: headers
+
+      expect(json["data"].pluck("id")).to eq([ recent.public_id ])
+    end
+
+    it "rejects an invalid time or status" do
+      get "/api/v1/merchant/payment_requests", params: { updated_since: "yesterday" }, headers: headers
+      expect(json["error"]).to include("code" => "parameter_invalid", "param" => "updated_since")
+
+      get "/api/v1/merchant/payment_requests", params: { status: "bogus" }, headers: headers
+      expect(json["error"]).to include("code" => "parameter_invalid", "param" => "status")
     end
   end
 

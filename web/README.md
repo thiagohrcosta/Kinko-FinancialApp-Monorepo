@@ -47,6 +47,10 @@ npm install
 npm run dev                  # http://localhost:3001
 ```
 
+`KINKO_PUBLIC_API_URL` (default `http://localhost:3000`) is the API URL that the public developer portal
+(`/developers`) shows and links to (`/api-docs`). `API_BASE_URL` is the URL the web server itself uses to reach
+the API (`http://backend:3000` inside Docker).
+
 Checks (same as CI): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
 With Docker, from the monorepo root: `docker compose up` (web on `:3001`, backend on `:3000`).

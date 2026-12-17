@@ -25,7 +25,12 @@ bundle exec rails generate rspec:install
 
 Merchants (business users) can charge Kinko users with copy-and-paste payment
 codes and QR codes, integrate with Kinko API keys and receive signed webhooks.
-See [docs/payment-gateway.md](docs/payment-gateway.md) for the merchant API.
+See [docs/payment-gateway.md](docs/payment-gateway.md) for the merchant API and
+[../docs/integrating-kinko.md](../docs/integrating-kinko.md) to integrate another app.
+The interactive API reference is served at `http://localhost:3000/api-docs`
+(OpenAPI 3.1: [docs/openapi.yaml](docs/openapi.yaml), also at `/api-docs/openapi.yaml`
+and `/api-docs/openapi.json`); `spec/requests/api_docs_spec.rb` keeps it in step with the
+routes, the error codes and the real responses.
 
 ## Environment variables
 
@@ -37,6 +42,8 @@ Set in `backend/.env` (loaded by `docker-compose.yml`).
 | `STRIPE_WEBHOOK_SECRET` | yes | Signing secret used to verify Stripe webhooks (`whsec_…`, also printed by `stripe listen`). |
 | `SYSTEM_ACCOUNT_UUID` | yes | UUID of the Kinko system account that mirrors card deposits. |
 | `KINKO_CURRENCY` | no (default `USD`) | ISO 4217 currency of the ledger. Accounts reject entries in any other currency, so set it once per environment: changing it later requires migrating existing entries. |
+| `KINKO_CHECKOUT_BASE_URL` | no (default `http://localhost:3001`) | Public URL of the web app. Charges get `checkout_url = <this>/pay/<code>`. |
+| `KINKO_CORS_ORIGINS` | no | Comma-separated browser origins allowed to call `/api/*`. Development defaults to the Expo web dev server (`http://localhost:8081`, `http://localhost:19006`); elsewhere no origin is allowed unless set. The web app and the native mobile app don't need it. |
 | `STRIPE_WEBHOOK_ALLOW_UNSIGNED` | no (default off) | `true` accepts unsigned Stripe webhooks, **development only** (ignored in every other environment). Useful for replaying a payload with `curl`; `stripe listen` signs its events and does not need it. |
 
 ## Database schema
