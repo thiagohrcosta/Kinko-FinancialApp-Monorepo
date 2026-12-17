@@ -113,6 +113,9 @@ RSpec.describe "API reference (docs/openapi.yaml)", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("text/html")
       expect(response.body).to include('"url":"/api-docs/openapi.yaml"', '"preferredSecurityScheme":"ApiKey"')
+      # Kinko brand: logo, links to the web app's developer portal and dashboard.
+      expect(response.body).to include('src="/api-docs/kinko-logo.png"', "http://localhost:3001/developers",
+                                       "/dashboard/merchant/developers")
     end
 
     it "serves the document as YAML and JSON (importable into Postman)" do

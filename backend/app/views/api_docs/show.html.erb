@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kinko API reference</title>
+    <meta name="description" content="Accept Kinko payments in your product: charges, hosted checkout, signed webhooks, refunds and test mode. Try every endpoint with your test key.">
+    <link rel="icon" type="image/png" href="/api-docs/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+      /* Kinko palette: the same tokens as web/src/app/globals.css. */
+      :root {
+        --kinko: #d01c1c;
+        --kinko-logo: #f52f35;
+        --kinko-light: #ff3b3b;
+        --kinko-dark: #b30000;
+        --ink: #1f212a;
+        --kinko-header-height: 64px;
+        /* Scalar leaves this much room above its sidebar and content. */
+        --scalar-custom-header-height: var(--kinko-header-height);
+      }
+
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: "Roboto", system-ui, sans-serif; }
+
+      .kinko-header {
+        position: fixed; inset: 0 0 auto 0; z-index: 1000;
+        height: var(--kinko-header-height);
+        display: flex; align-items: center; gap: 16px;
+        padding: 0 24px;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: saturate(180%) blur(12px);
+        border-bottom: 1px solid #f1e4e4;
+      }
+      .kinko-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
+      .kinko-brand img.logo { height: 28px; width: auto; display: block; }
+      .kinko-brand img.mark { height: 30px; width: 30px; display: none; border-radius: 8px; }
+      .kinko-brand .wordmark { display: none; font-weight: 900; letter-spacing: 0.08em; font-size: 20px; color: #fff; }
+      .kinko-badge {
+        font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+        color: var(--kinko); background: #fff1f1; border: 1px solid #ffd6d6;
+        padding: 4px 10px; border-radius: 999px;
+      }
+      .kinko-nav { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+      .kinko-nav a {
+        font-size: 14px; font-weight: 500; color: #4a4c55; text-decoration: none;
+        padding: 8px 12px; border-radius: 10px; transition: background .15s, color .15s;
+      }
+      .kinko-nav a:hover { background: #fff1f1; color: var(--kinko); }
+      .kinko-nav a.cta {
+        margin-left: 8px; color: #fff; font-weight: 700;
+        background: linear-gradient(90deg, var(--kinko-light), var(--kinko-dark));
+        box-shadow: 0 6px 16px -6px rgba(208, 28, 28, .55);
+      }
+      .kinko-nav a.cta:hover { color: #fff; filter: brightness(1.06); }
+
+      /* Dark mode: Scalar puts .dark-mode on <body>. */
+      body.dark-mode .kinko-header { background: rgba(22, 23, 29, 0.92); border-bottom-color: #2a2c35; }
+      body.dark-mode .kinko-brand img.logo { display: none; }
+      body.dark-mode .kinko-brand img.mark,
+      body.dark-mode .kinko-brand .wordmark { display: block; }
+      body.dark-mode .kinko-badge { background: rgba(245, 47, 53, .12); border-color: rgba(245, 47, 53, .35); color: #ff8a8a; }
+      body.dark-mode .kinko-nav a { color: #c8c9cf; }
+      body.dark-mode .kinko-nav a:hover { background: rgba(245, 47, 53, .12); color: #ff8a8a; }
+      body.dark-mode .kinko-nav a.cta { color: #fff; }
+
+      @media (max-width: 860px) {
+        .kinko-nav a:not(.cta) { display: none; }
+        .kinko-badge { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="kinko-header">
+      <a class="kinko-brand" href="<%= web_url %>/developers" aria-label="Kinko for developers">
+        <img class="logo" src="/api-docs/kinko-logo.png" alt="Kinko">
+        <img class="mark" src="/api-docs/kinko-mark.png" alt="">
+        <span class="wordmark" aria-hidden="true">KINKO</span>
+      </a>
+      <span class="kinko-badge">API Reference</span>
+      <nav class="kinko-nav" aria-label="Kinko developers">
+        <a href="<%= web_url %>/developers">Guides</a>
+        <a href="<%= web_url %>/developers#webhooks">Webhooks</a>
+        <a href="<%= web_url %>/developers#testing">Test mode</a>
+        <a href="/api-docs/openapi.yaml">OpenAPI</a>
+        <a href="<%= web_url %>/dashboard/merchant">Dashboard</a>
+        <a class="cta" href="<%= web_url %>/dashboard/merchant/developers">Get a test key</a>
+      </nav>
+    </header>
+
+    <div id="app"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1"></script>
+    <script>Scalar.createApiReference("#app", <%= scalar_config_json %>);</script>
+  </body>
+</html>
