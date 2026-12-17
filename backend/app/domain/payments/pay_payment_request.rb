@@ -47,19 +47,21 @@ module Payments
 
         request.update!(status: "paid", paid_at: Time.current, payer_account: payer_account)
 
-        WebhookDelivery.enqueue_for(user: request.merchant_user, event_type: "payment_request.paid",
-                                    data: request.as_merchant_json)
+        request.notify_merchant("payment_request.paid")
         request
       end
 
       raise Expired if expired
 
       result
+    rescue Accounts::InsufficientFunds
+      raise Payments::InsufficientFunds
     end
 
     private
 
     def ensure_payable!(request, payer_account)
+      raise TestModeCharge unless request.livemode
       raise AlreadyPaid if request.paid?
       raise Canceled if request.canceled?
       raise Expired if request.expired?

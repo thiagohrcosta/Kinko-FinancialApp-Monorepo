@@ -3,8 +3,10 @@ services:
     build: ./backend
     container_name: kinko_backend
     # The bundle_cache volume outlives image rebuilds, so install any gems
-    # added to Gemfile.lock since it was created before booting.
-    command: bash -c "rm -f tmp/pids/server.pid && (bundle check || bundle install) && rails s -b 0.0.0.0"
+    # added to Gemfile.lock since it was created before booting. db:prepare
+    # creates and migrates the database on a fresh volume: Puma's Solid Queue
+    # plugin crashes the server if its tables don't exist yet.
+    command: bash -c "rm -f tmp/pids/server.pid && (bundle check || bundle install) && bin/rails db:prepare && rails s -b 0.0.0.0"
     volumes:
       - ./backend:/app
       - storage_data:/app/storage
@@ -13,8 +15,16 @@ services:
       - "3000:3000"
     env_file:
       - ./backend/.env
+    environment:
+      # Public URL of the web app: checkout_url is "<this>/pay/<code>".
+      KINKO_CHECKOUT_BASE_URL: ${KINKO_CHECKOUT_BASE_URL:-http://localhost:3001}
+    # Lets webhooks reach a store running on your machine in development,
+    # e.g. http://host.docker.internal:4000/webhooks/kinko (Linux needs this mapping).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   web:
     build: ./web
@@ -31,6 +41,8 @@ services:
       # Next.js calls Rails server-side (BFF) over the compose network
       API_BASE_URL: "http://backend:3000"
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      # Public URL of the Rails API, shown in the developer docs (/developers)
+      KINKO_PUBLIC_API_URL: ${KINKO_PUBLIC_API_URL:-http://localhost:3000}
     depends_on:
       - backend
 
@@ -41,6 +53,11 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: kinko_development
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:

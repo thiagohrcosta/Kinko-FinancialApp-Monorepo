@@ -1,0 +1,931 @@
+openapi: 3.1.0
+info:
+  title: Kinko Payments API
+  version: "1.0.0"
+  summary: Accept Kinko as a payment method in your store.
+  description: |
+    Kinko is a payment method for your site or app, like a card or a wallet. You create a **charge**
+    (`payment_request`) from your server, send your customer to the **hosted checkout** (`checkout_url`) or show
+    them the **payment code** / QR code, and Kinko notifies your server with a signed **webhook** when the charge
+    is paid. You can then refund it, in full or in part.
+
+    * **Authentication:** `Authorization: Bearer kinko_sk_live_…` (or `kinko_sk_test_…` in test mode), from your
+      server only. Never put a secret key in a browser or a mobile app.
+    * **Test mode:** test keys create test charges, which you can pay with `simulate_payment` (or the
+      "Simulate payment" button on the hosted checkout) and which never move real money.
+    * **Idempotency:** send an `Idempotency-Key` header on every `POST` that creates something. A retry with the
+      same key returns the original object; the same key with different parameters returns `409`.
+    * **Errors:** every error has the shape `{ "error": { "type", "code", "message", "param" } }`. Match on
+      `code`, never on `message`.
+    * **Money:** integer amounts in cents (`amount_cents`), in the ledger currency (USD by default).
+
+    ## Try it now
+
+    1. Create a business account in the Kinko web app and, under **Merchant → API keys & webhooks**, create a
+       **Test** key (`kinko_sk_test_…`).
+    2. Paste it in **Authentication** (Bearer token) on this page. It stays in this browser only.
+    3. Open **Create a charge** → **Test Request** → **Send**. Then **Pay a test charge** (`simulate_payment`)
+       with its `id`, and watch the `payment_request.paid` webhook arrive: the dashboard shows every delivery with
+       its full payload and your server's response code.
+
+    Test keys never move money, so you can try every endpoint safely.
+
+    The step-by-step integration guide is `/developers` in the web app (and `docs/integrating-kinko.md` in the
+    repository).
+  contact:
+    name: Kinko
+servers:
+  - url: http://localhost:3000
+    description: Local development (docker compose up)
+tags:
+  - name: Charges
+    description: Create, read, list and cancel charges (payment requests).
+  - name: Refunds
+    description: Give money back for a paid charge.
+  - name: Test mode
+    description: Pay test charges without moving money.
+  - name: Checkout
+    description: Public data behind the hosted checkout page. Used by the Kinko web app; you don't need to call it.
+  - name: Payer
+    description: Endpoints used by the Kinko apps when a customer pays. Listed for completeness.
+  - name: Dashboard
+    description: Credential management. Dashboard session (JWT) only; API keys get `403 session_required`.
+security:
+  - ApiKey: []
+paths:
+  /api/v1/merchant/payment_requests:
+    post:
+      tags: [Charges]
+      operationId: createPaymentRequest
+      summary: Create a charge
+      description: |
+        Creates a pending charge. Send the customer to `checkout_url`, or show them `code` / its QR code.
+        The mode (live or test) comes from the API key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DashboardMode"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+            example:
+              amount_cents: 12990
+              description: "Order #1001"
+              external_reference: ord_1001
+              expires_in: 3600
+              metadata: { customer_id: c_42 }
+              success_url: https://shop.example/orders/1001/thanks
+              cancel_url: https://shop.example/cart
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentRequest" }
+        "200":
+          description: Replay of an earlier request with the same `Idempotency-Key` and the same parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    get:
+      tags: [Charges]
+      operationId: listPaymentRequests
+      summary: List charges
+      description: Newest first. Use `updated_since` to reconcile without webhooks.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/PaymentRequestStatus" }
+        - name: updated_since
+          in: query
+          description: Only charges changed at or after this time (ISO 8601).
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - $ref: "#/components/parameters/DashboardMode"
+      responses:
+        "200":
+          description: A page of charges.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentRequestList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/merchant/payment_requests/{id}:
+    get:
+      tags: [Charges]
+      operationId: getPaymentRequest
+      summary: Retrieve a charge
+      description: Always confirm a payment with this call or a webhook. Never trust the redirect to `success_url` alone.
+      parameters:
+        - $ref: "#/components/parameters/PaymentRequestId"
+        - $ref: "#/components/parameters/DashboardMode"
+      responses:
+        "200":
+          description: The charge.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/merchant/payment_requests/{id}/cancel:
+    post:
+      tags: [Charges]
+      operationId: cancelPaymentRequest
+      summary: Cancel a pending charge
+      parameters:
+        - $ref: "#/components/parameters/PaymentRequestId"
+        - $ref: "#/components/parameters/DashboardMode"
+      responses:
+        "200":
+          description: The canceled charge.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/merchant/payment_requests/{id}/simulate_payment:
+    post:
+      tags: [Test mode]
+      operationId: simulatePayment
+      summary: Pay a test charge
+      description: |
+        Marks a **test mode** charge as paid, as if a customer had paid it, and sends the
+        `payment_request.paid` webhook with `livemode: false`. No money moves. Live charges get
+        `422 live_mode_charge`. Calling it again on a paid charge returns it unchanged.
+      parameters:
+        - $ref: "#/components/parameters/PaymentRequestId"
+        - $ref: "#/components/parameters/DashboardMode"
+      responses:
+        "200":
+          description: The paid test charge.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/merchant/payment_requests/{payment_request_id}/refunds:
+    post:
+      tags: [Refunds]
+      operationId: createRefund
+      summary: Refund a paid charge
+      description: |
+        Without `amount_cents`, refunds everything not refunded yet. Several partial refunds are allowed until the
+        whole amount is refunded. The money comes from your Kinko balance: if it is too low you get
+        `422 insufficient_funds_for_refund` and nothing changes. Sends `payment_request.refunded`.
+      parameters:
+        - $ref: "#/components/parameters/ParentPaymentRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DashboardMode"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount_cents:
+                  type: integer
+                  minimum: 1
+                  description: Defaults to the amount left to refund.
+                reason:
+                  type: string
+                  maxLength: 140
+            example: { amount_cents: 2500, reason: Item out of stock }
+      responses:
+        "201":
+          description: Refunded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Refund" }
+        "200":
+          description: Replay of an earlier request with the same `Idempotency-Key`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Refund" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    get:
+      tags: [Refunds]
+      operationId: listRefunds
+      summary: List the refunds of a charge
+      parameters:
+        - $ref: "#/components/parameters/ParentPaymentRequestId"
+        - $ref: "#/components/parameters/DashboardMode"
+      responses:
+        "200":
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object: { const: list }
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Refund" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/merchant/api_keys:
+    get:
+      tags: [Dashboard]
+      operationId: listApiKeys
+      summary: List API keys
+      security: [{ DashboardSession: [] }]
+      responses:
+        "200":
+          description: Newest first. Secrets are never returned here.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Dashboard]
+      operationId: createApiKey
+      summary: Create an API key
+      description: The plain key (`secret`) is returned **only in this response**. Kinko stores only its SHA-256 digest.
+      security: [{ DashboardSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 60 }
+                livemode:
+                  type: boolean
+                  default: true
+                  description: "`false` issues a test key (`kinko_sk_test_…`)."
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiKey"
+                  - type: object
+                    required: [secret]
+                    properties:
+                      secret: { type: string, examples: [kinko_sk_test_4eC39HqLyjWDarjtT1zdp7dc4eC39HqLyjWDarjt] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/merchant/api_keys/{id}:
+    delete:
+      tags: [Dashboard]
+      operationId: revokeApiKey
+      summary: Revoke an API key
+      description: The key stops working immediately.
+      security: [{ DashboardSession: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The revoked key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/merchant/webhook_endpoint:
+    get:
+      tags: [Dashboard]
+      operationId: getWebhookEndpoint
+      summary: Webhook endpoint and its latest deliveries
+      security: [{ DashboardSession: [] }]
+      responses:
+        "200":
+          description: The endpoint (or null) and the 20 latest deliveries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [endpoint, deliveries]
+                properties:
+                  endpoint:
+                    oneOf:
+                      - $ref: "#/components/schemas/WebhookEndpoint"
+                      - type: "null"
+                  deliveries:
+                    type: array
+                    items: { $ref: "#/components/schemas/WebhookDelivery" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Dashboard]
+      operationId: setWebhookEndpoint
+      summary: Set the webhook URL
+      description: |
+        Only public `https` URLs are accepted (plain `http` and local hosts are allowed in development). The signing
+        secret is returned in plain text **only when the endpoint is created**; later responses mask it.
+      security: [{ DashboardSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, maxLength: 500 }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [endpoint]
+                properties:
+                  endpoint: { $ref: "#/components/schemas/WebhookEndpoint" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    patch:
+      tags: [Dashboard]
+      operationId: updateWebhookEndpoint
+      summary: Set the webhook URL (same as PUT)
+      security: [{ DashboardSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, maxLength: 500 }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  endpoint: { $ref: "#/components/schemas/WebhookEndpoint" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [Dashboard]
+      operationId: disableWebhookEndpoint
+      summary: Disable webhook delivery
+      security: [{ DashboardSession: [] }]
+      responses:
+        "204": { description: Disabled. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/merchant/webhook_endpoint/rotate_secret:
+    post:
+      tags: [Dashboard]
+      operationId: rotateWebhookSecret
+      summary: Rotate the signing secret
+      description: |
+        Returns the new secret once. For 24 hours every delivery carries two `v1=` signatures, one with the new
+        secret and one with the previous secret, so you can deploy the new secret without missing events.
+      security: [{ DashboardSession: [] }]
+      responses:
+        "200":
+          description: Rotated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [endpoint]
+                properties:
+                  endpoint: { $ref: "#/components/schemas/WebhookEndpoint" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/merchant/webhook_deliveries/{id}/redeliver:
+    post:
+      tags: [Dashboard]
+      operationId: redeliverWebhook
+      summary: Resend a webhook
+      description: Sends the event again (same event id, so your de-duplication still works) as a new delivery.
+      security: [{ DashboardSession: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The delivery `id` from `GET /merchant/webhook_endpoint`.
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookDelivery" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/checkout/{code}:
+    get:
+      tags: [Checkout]
+      operationId: getCheckout
+      summary: Hosted checkout data (public)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+      responses:
+        "200":
+          description: What the customer is paying and where they go back to.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Checkout" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/checkout/{code}/simulate:
+    post:
+      tags: [Checkout, Test mode]
+      operationId: simulateCheckout
+      summary: Pay a test charge from the hosted checkout (public)
+      description: Test mode charges only. Live charges get `422 live_mode_charge`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+      responses:
+        "200":
+          description: The paid test checkout.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Checkout" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/payment_requests/{code}:
+    get:
+      tags: [Payer]
+      operationId: previewPayment
+      summary: Preview a charge before paying (Kinko user)
+      security: [{ DashboardSession: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+      responses:
+        "200":
+          description: Payee, amount and the payer's balance.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/payment_requests/{code}/pay:
+    post:
+      tags: [Payer]
+      operationId: payPaymentRequest
+      summary: Pay a charge from the Kinko balance (Kinko user)
+      description: Exactly once. Paying again a charge you already paid returns the same success.
+      security: [{ DashboardSession: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+      responses:
+        "200":
+          description: Paid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/payment_requests/{code}/qr:
+    get:
+      tags: [Charges]
+      operationId: getPaymentQr
+      summary: QR code of a payment code (public SVG)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+      responses:
+        "200":
+          description: SVG image. The QR code only encodes the payment code.
+          content:
+            image/svg+xml:
+              schema: { type: string }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+webhooks:
+  payment_request.paid:
+    post:
+      summary: A charge was paid
+      description: Fulfill the order here, after verifying the signature. `data` is the charge.
+      parameters: &webhook-headers
+        - name: Kinko-Signature
+          in: header
+          required: true
+          description: |
+            `t=<unix time>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">`. During a secret rotation there are two `v1`
+            values: accept the request if any of them matches.
+          schema: { type: string }
+        - name: Kinko-Event-Id
+          in: header
+          required: true
+          description: Same as the body's `id`. Use it to process each event only once.
+          schema: { type: string }
+      requestBody: &webhook-body
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Event" }
+      responses: &webhook-responses
+        "2XX":
+          description: Received. Any other answer (or no answer in 5 s) is retried for about 45 hours.
+  payment_request.canceled:
+    post:
+      summary: You canceled a pending charge
+      parameters: *webhook-headers
+      requestBody: *webhook-body
+      responses: *webhook-responses
+  payment_request.expired:
+    post:
+      summary: A pending charge reached expires_at without being paid
+      parameters: *webhook-headers
+      requestBody: *webhook-body
+      responses: *webhook-responses
+  payment_request.refunded:
+    post:
+      summary: A refund was created for a charge
+      description: "`data` is the charge, with `amount_refunded_cents`, `refunded` and `refunds`."
+      parameters: *webhook-headers
+      requestBody: *webhook-body
+      responses: *webhook-responses
+
+components:
+  securitySchemes:
+    ApiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: kinko_sk_live_… or kinko_sk_test_…
+      description: Secret API key, created in the dashboard (Merchant → Developers). Server-side only.
+    DashboardSession:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Session token from `POST /api/v1/auth/login`, used by the Kinko apps.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Your unique id for this operation (e.g. the order id). Up to 255 characters.
+      schema: { type: string, maxLength: 255 }
+    DashboardMode:
+      name: mode
+      in: query
+      schema: { type: string, enum: [live, test] }
+      description: Dashboard session only (live when omitted). API keys always use their own mode.
+    PaymentRequestId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ParentPaymentRequestId:
+      name: payment_request_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PaymentCode:
+      name: code
+      in: path
+      required: true
+      description: Payment code. Case, spaces and dashes are ignored.
+      schema: { type: string, examples: [KNK189Z1N3XGHP23ADCXRXP4HP9G] }
+
+  responses:
+    BadRequest:
+      description: "A required parameter is missing (`parameter_missing`)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error: { type: invalid_request_error, code: parameter_missing, message: "Missing parameter: amount_cents", param: amount_cents }
+    Unauthorized:
+      description: "No credential (`authentication_required`), invalid or revoked API key (`invalid_api_key`), invalid or expired session (`invalid_token`)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error: { type: authentication_error, code: invalid_api_key, message: Invalid or revoked API key, param: null }
+    Forbidden:
+      description: "Not a business account (`business_account_required`), or an API key on a dashboard-only endpoint (`session_required`)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: "Not found, or it belongs to another merchant or to the other mode (`resource_missing`)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error: { type: invalid_request_error, code: resource_missing, message: Payment request not found, param: null }
+    Conflict:
+      description: "`Idempotency-Key` reused with different parameters (`idempotency_conflict`), or the charge was already paid by someone else (`already_paid`)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: Invalid input or an operation the charge's state doesn't allow. See `ErrorCode`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error: { type: payment_error, code: insufficient_funds, message: Insufficient funds, param: null }
+
+  schemas:
+    PaymentRequestStatus:
+      type: string
+      enum: [pending, paid, canceled, expired]
+      description: |
+        `pending` → `paid` (customer paid) | `canceled` (you canceled) | `expired` (`expires_at` reached).
+        A refunded charge stays `paid`; see `amount_refunded_cents` and `refunded`.
+
+    CreatePaymentRequest:
+      type: object
+      required: [amount_cents, description]
+      properties:
+        amount_cents: { type: integer, minimum: 1, description: Amount in cents. }
+        description: { type: string, maxLength: 140, description: Shown to the customer. }
+        external_reference: { type: string, maxLength: 100, description: Your own id, e.g. the order id. }
+        expires_in:
+          type: integer
+          description: Seconds until the charge expires. Default 86400 (24 h), clamped to 300 … 2592000 (30 days).
+        metadata:
+          type: object
+          maxProperties: 20
+          additionalProperties: { type: string, maxLength: 500 }
+          description: Up to 20 key/values, returned as strings.
+        success_url:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: |
+            Hosted checkout: where the customer goes after paying, with `?payment_request=<id>` appended.
+            `https` only (plain `http` is accepted in development).
+        cancel_url:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: "Hosted checkout: where the customer goes if they give up, with `?payment_request=<id>` appended."
+
+    PaymentRequest:
+      type: object
+      required: [id, object, livemode, code, status, amount_cents, fee_cents, amount_refunded_cents, refunded, currency,
+                 description, external_reference, metadata, checkout_url, success_url, cancel_url, expires_at, paid_at,
+                 canceled_at, payer, refunds, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        object: { const: payment_request }
+        livemode: { type: boolean }
+        code: { type: string, description: "Payment code for the customer (group it by 4 when showing it)." }
+        status: { $ref: "#/components/schemas/PaymentRequestStatus" }
+        amount_cents: { type: integer }
+        fee_cents: { type: integer, description: Kinko fee. Always 0 for now. }
+        amount_refunded_cents: { type: integer }
+        refunded: { type: boolean, description: "true once the whole amount was refunded." }
+        currency: { type: string, examples: [USD] }
+        description: { type: string }
+        external_reference: { type: [string, "null"] }
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+        checkout_url: { type: string, format: uri, description: Hosted checkout page. Redirect the customer here. }
+        success_url: { type: [string, "null"] }
+        cancel_url: { type: [string, "null"] }
+        expires_at: { type: string, format: date-time }
+        paid_at: { type: [string, "null"], format: date-time }
+        canceled_at: { type: [string, "null"], format: date-time }
+        payer:
+          description: The Kinko account that paid. null until paid, and for test charges.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [account_uuid, name]
+              properties:
+                account_uuid: { type: string, format: uuid }
+                name: { type: string }
+        refunds:
+          type: array
+          items: { $ref: "#/components/schemas/Refund" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    PaymentRequestList:
+      type: object
+      required: [object, data, limit, offset]
+      properties:
+        object: { const: list }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/PaymentRequest" }
+        limit: { type: integer }
+        offset: { type: integer }
+
+    Refund:
+      type: object
+      required: [id, object, livemode, amount_cents, currency, reason, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        object: { const: refund }
+        livemode: { type: boolean }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        reason: { type: [string, "null"] }
+        status: { type: string, enum: [succeeded] }
+        created_at: { type: string, format: date-time }
+
+    Checkout:
+      type: object
+      required: [object, code, livemode, status, amount_cents, currency, description, expires_at, paid_at, merchant,
+                 success_redirect_url, cancel_redirect_url]
+      properties:
+        object: { const: checkout }
+        code: { type: string }
+        livemode: { type: boolean }
+        status: { $ref: "#/components/schemas/PaymentRequestStatus" }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        description: { type: string }
+        expires_at: { type: string, format: date-time }
+        paid_at: { type: [string, "null"], format: date-time }
+        merchant:
+          type: object
+          required: [name, sector]
+          properties:
+            name: { type: string }
+            sector: { type: [string, "null"] }
+        success_redirect_url: { type: [string, "null"] }
+        cancel_redirect_url: { type: [string, "null"] }
+
+    PaymentPreview:
+      type: object
+      required: [code, livemode, status, amount_cents, currency, description, expires_at, merchant, payer]
+      properties:
+        code: { type: string }
+        livemode: { type: boolean }
+        status: { $ref: "#/components/schemas/PaymentRequestStatus" }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        description: { type: string }
+        expires_at: { type: string, format: date-time }
+        paid_at: { type: [string, "null"] }
+        merchant:
+          type: object
+          properties:
+            name: { type: string }
+            sector: { type: [string, "null"] }
+            account_uuid: { type: string }
+        payer:
+          type: object
+          properties:
+            account_uuid: { type: string }
+            balance_cents: { type: integer }
+            sufficient_funds: { type: boolean }
+            is_merchant: { type: boolean }
+            already_paid_by_you: { type: boolean }
+
+    PaymentResult:
+      type: object
+      required: [status, transaction_id, amount_cents, currency, paid_at, merchant, success_redirect_url]
+      properties:
+        status: { const: paid }
+        transaction_id: { type: string, format: uuid }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        paid_at: { type: string, format: date-time }
+        merchant: { type: object }
+        success_redirect_url: { type: [string, "null"] }
+
+    ApiKey:
+      type: object
+      required: [id, name, livemode, masked_key, created_at, last_used_at, revoked_at]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        livemode: { type: boolean }
+        masked_key: { type: string, examples: [kinko_sk_live_…dc4e] }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+
+    WebhookEndpoint:
+      type: object
+      required: [url, active, masked_signing_secret, updated_at]
+      properties:
+        url: { type: string }
+        active: { type: boolean }
+        masked_signing_secret: { type: string, examples: [kinko_whsec_…Xy9z] }
+        signing_secret:
+          type: string
+          description: Only when the endpoint is created and when the secret is rotated.
+        updated_at: { type: string, format: date-time }
+
+    WebhookDelivery:
+      type: object
+      required: [id, event_id, event_type, livemode, status, attempts, last_response_code, last_error, created_at,
+                 delivered_at, payload]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, examples: [evt_9ddcd2af-efab-4aed-b1c5-c0341f470a85] }
+        event_type: { $ref: "#/components/schemas/EventType" }
+        livemode: { type: boolean }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        attempts: { type: integer }
+        last_response_code: { type: [integer, "null"] }
+        last_error: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        delivered_at: { type: [string, "null"], format: date-time }
+        payload: { $ref: "#/components/schemas/Event" }
+
+    EventType:
+      type: string
+      enum: [payment_request.paid, payment_request.canceled, payment_request.expired, payment_request.refunded]
+
+    Event:
+      type: object
+      required: [id, object, type, livemode, created_at, data]
+      properties:
+        id: { type: string, description: "evt_…, also in the Kinko-Event-Id header." }
+        object: { const: event }
+        type: { $ref: "#/components/schemas/EventType" }
+        livemode: { type: boolean }
+        created_at: { type: string, format: date-time }
+        data: { $ref: "#/components/schemas/PaymentRequest" }
+
+    ErrorCode:
+      type: string
+      description: |
+        | code | HTTP | meaning |
+        | --- | --- | --- |
+        | `parameter_missing` | 400 | A required parameter is missing (`param` names it) |
+        | `parameter_invalid` | 422 | A parameter has an invalid value (`param` names it) |
+        | `validation_failed` | 422 | The object is invalid; `details` lists every message |
+        | `authentication_required` | 401 | No `Authorization` header |
+        | `invalid_api_key` | 401 | Unknown or revoked API key |
+        | `invalid_token` | 401 | Invalid or expired dashboard session |
+        | `business_account_required` | 403 | Only business accounts can use the merchant API |
+        | `session_required` | 403 | Dashboard-only endpoint called with an API key |
+        | `resource_missing` | 404 | Not found (or another merchant's, or the other mode's) |
+        | `idempotency_conflict` | 409 | `Idempotency-Key` reused with different parameters |
+        | `already_paid` | 409 | The charge was already paid by someone else |
+        | `expired` | 422 | The charge expired |
+        | `canceled` | 422 | The charge was canceled |
+        | `not_cancelable` | 422 | Only pending charges can be canceled |
+        | `own_payment_request` | 422 | A merchant tried to pay its own charge |
+        | `invalid_payment_code` | 422 | The payment code is malformed or fails its checksum |
+        | `insufficient_funds` | 422 | The customer's balance is too low |
+        | `test_mode_charge` | 422 | A test charge can't be paid with real balance |
+        | `live_mode_charge` | 422 | Only test charges can be simulated |
+        | `not_refundable` | 422 | Only paid charges can be refunded |
+        | `refund_exceeds_amount` | 422 | More than what is left to refund |
+        | `insufficient_funds_for_refund` | 422 | Your balance is too low for the refund |
+      enum: [parameter_missing, parameter_invalid, validation_failed, authentication_required, invalid_api_key,
+             invalid_token, business_account_required, session_required, resource_missing, idempotency_conflict,
+             already_paid, expired, canceled, not_cancelable, own_payment_request, invalid_payment_code,
+             insufficient_funds, test_mode_charge, live_mode_charge, not_refundable, refund_exceeds_amount,
+             insufficient_funds_for_refund]
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [type, code, message, param]
+          properties:
+            type:
+              type: string
+              enum: [invalid_request_error, authentication_error, permission_error, payment_error, idempotency_error]
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string, description: For humans. May change; don't match on it. }
+            param: { type: [string, "null"] }
+            details:
+              type: array
+              items: { type: string }

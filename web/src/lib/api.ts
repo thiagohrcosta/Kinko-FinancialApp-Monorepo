@@ -10,6 +10,8 @@ export class ApiError extends Error {
     public status: number,
     /** Individual Rails validation messages (`errors: [...]`), when present. */
     public errors: string[] = [],
+    /** Machine-readable code of payment gateway errors (e.g. "insufficient_funds"). */
+    public code?: string,
   ) {
     super(message);
   }
@@ -18,6 +20,11 @@ export class ApiError extends Error {
 async function toApiError(res: Response): Promise<ApiError> {
   try {
     const body = await res.json();
+    // Payment gateway shape: { error: { type, code, message, param, details? } }
+    if (body?.error && typeof body.error === "object" && typeof body.error.message === "string") {
+      const details = Array.isArray(body.error.details) ? body.error.details.map(String) : [];
+      return new ApiError(body.error.message, res.status, details, String(body.error.code ?? ""));
+    }
     if (typeof body?.error === "string") return new ApiError(body.error, res.status);
     if (Array.isArray(body?.errors)) {
       const errors = body.errors.map(String);

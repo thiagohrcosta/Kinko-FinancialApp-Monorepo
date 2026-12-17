@@ -9,13 +9,22 @@ RSpec.describe "Api::V1::Merchant::ApiKeys", type: :request do
 
     expect(response).to have_http_status(:created)
     expect(json["name"]).to eq("Production")
-    expect(json["secret"]).to start_with("kinko_sk_")
+    expect(json["secret"]).to start_with("kinko_sk_live_")
+    expect(json["livemode"]).to be(true)
     secret = json["secret"]
-    expect(json["masked_key"]).to eq("kinko_sk_…#{secret[-4..]}")
+    expect(json["masked_key"]).to eq("kinko_sk_live_…#{secret[-4..]}")
 
     get "/api/v1/merchant/api_keys", headers: headers
     expect(response.body).not_to include(secret)
     expect(json.first).not_to have_key("secret")
+  end
+
+  it "creates a test key with livemode: false" do
+    post "/api/v1/merchant/api_keys", params: { name: "Sandbox", livemode: false }, headers: headers, as: :json
+
+    expect(response).to have_http_status(:created)
+    expect(json).to include("livemode" => false)
+    expect(json["secret"]).to start_with("kinko_sk_test_")
   end
 
   it "requires a name" do

@@ -5,6 +5,7 @@ export const CODE = 'KNK189Z1N3XGHP23ADCXRXP4HP9G';
 export function preview(overrides: Partial<PaymentPreview> = {}, payer: Partial<PaymentPreview['payer']> = {}): PaymentPreview {
   return {
     code: CODE,
+    livemode: true,
     status: 'pending',
     amount_cents: 4990,
     currency: 'USD',

@@ -9,14 +9,14 @@ import {
 } from '@/services/payment-requests';
 import { CODE, preview, RESULT } from './fixtures';
 
-function backendError(status: number, error: string) {
+function backendError(status: number, code: string, message = code) {
   const config = { headers: new AxiosHeaders() };
   return new AxiosError('Request failed', 'ERR_BAD_RESPONSE', config, null, {
     status,
     statusText: '',
     headers: {},
     config,
-    data: { error },
+    data: { error: { type: 'invalid_request_error', code, message, param: null } },
   });
 }
 
@@ -37,7 +37,7 @@ describe('getPaymentPreview', () => {
   });
 
   it('maps backend errors to payer-friendly messages', async () => {
-    jest.spyOn(axios, 'get').mockRejectedValue(backendError(404, 'Payment request not found'));
+    jest.spyOn(axios, 'get').mockRejectedValue(backendError(404, 'resource_missing', 'Payment request not found'));
 
     await expect(getPaymentPreview(CODE)).rejects.toEqual(new PaymentError("We couldn't find a charge for this code.", 404));
   });
@@ -71,12 +71,13 @@ describe('payPaymentRequest', () => {
   });
 
   it.each([
-    [422, 'Insufficient funds', "You don't have enough balance to pay this charge."],
-    [409, 'Payment request already paid', 'This charge has already been paid.'],
-    [422, 'Payment request expired', 'This charge has expired. Ask the merchant for a new code.'],
-    [422, 'Payment request canceled', 'The merchant canceled this charge.'],
-    [422, 'Cannot pay your own payment request', "You can't pay your own charge."],
-    [500, 'Internal error', "We couldn't complete the payment. Please try again."],
+    [422, 'insufficient_funds', "You don't have enough balance to pay this charge."],
+    [409, 'already_paid', 'This charge has already been paid.'],
+    [422, 'expired', 'This charge has expired. Ask the merchant for a new code.'],
+    [422, 'canceled', 'The merchant canceled this charge.'],
+    [422, 'own_payment_request', "You can't pay your own charge."],
+    [422, 'test_mode_charge', "This is a test charge: it can't be paid with real balance."],
+    [500, 'internal_error', "We couldn't complete the payment. Please try again."],
   ])('maps %i %s', async (status, backend, shown) => {
     jest.spyOn(axios, 'post').mockRejectedValue(backendError(status, backend));
 
@@ -90,6 +91,7 @@ describe('paymentBlocker', () => {
   });
 
   it.each([
+    [preview({ livemode: false }), "This is a test charge: it can't be paid with real balance."],
     [preview({}, { already_paid_by_you: true }), 'You already paid this charge.'],
     [preview({ status: 'paid' }), 'This charge has already been paid.'],
     [preview({ status: 'canceled' }), 'The merchant canceled this charge.'],

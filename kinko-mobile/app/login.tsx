@@ -126,6 +126,11 @@ const styles = StyleSheet.create({
   },
   backgroundImage: {
     opacity: 0.9,
+    // On the web (react-native-web) the image keeps its natural 1024px width
+    // unless it is told to fill the container; native already does this.
+    width: "100%",
+    height: "100%",
+    resizeMode: "cover",
   },
   header: {
     width: "100%",

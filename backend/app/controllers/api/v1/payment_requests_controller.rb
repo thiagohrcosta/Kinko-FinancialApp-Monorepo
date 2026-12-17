@@ -4,14 +4,8 @@ module Api
     # and how much, then confirms.
     class PaymentRequestsController < ApplicationController
       include Authenticatable
+      include GatewayErrorRendering
       skip_before_action :authenticate_user!, only: :qr
-
-      rescue_from Payments::PaymentCode::InvalidCode do |e|
-        render json: { error: e.message }, status: :unprocessable_entity
-      end
-      rescue_from ActiveRecord::RecordNotFound do
-        render json: { error: "Payment request not found" }, status: :not_found
-      end
 
       # GET /api/v1/payment_requests/:code
       def show
@@ -21,6 +15,7 @@ module Api
 
         render json: {
           code: request_record.code,
+          livemode: request_record.livemode,
           status: request_record.effective_status,
           amount_cents: request_record.amount_cents,
           currency: request_record.currency,
@@ -47,14 +42,9 @@ module Api
           amount_cents: paid.amount_cents,
           currency: paid.currency,
           paid_at: paid.paid_at.iso8601,
-          merchant: paid.merchant_summary
+          merchant: paid.merchant_summary,
+          success_redirect_url: paid.success_redirect_url
         }
-      rescue Payments::AlreadyPaid => e
-        render json: { error: e.message }, status: :conflict
-      rescue Payments::NotPayable => e
-        render json: { error: e.message }, status: :unprocessable_entity
-      rescue Accounts::InsufficientFunds
-        render json: { error: "Insufficient funds" }, status: :unprocessable_entity
       end
 
       # GET /api/v1/payment_requests/:code/qr  → image/svg+xml (public)

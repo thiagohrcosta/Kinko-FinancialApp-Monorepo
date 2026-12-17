@@ -126,7 +126,14 @@ function getIconForTransaction(txn: Transaction): string {
   return getIconForDescription(txn.description);
 }
 
+// The backend writes the full description ("Transfer to Ana", "Payment to Acme
+// Store: Order #1001", "Refund from Acme Store: …"), the same text the web app
+// shows, so both apps read the same. The counterparty label is only a fallback.
 function getTransactionTitle(txn: Transaction): string {
+  if (txn.description?.trim()) {
+    return txn.description;
+  }
+
   if (txn.counterparty_name) {
     if (txn.entry_type === 'credit') {
       return `Received from ${txn.counterparty_name}`;
@@ -134,7 +141,7 @@ function getTransactionTitle(txn: Transaction): string {
     return `Transfer to ${txn.counterparty_name}`;
   }
 
-  return txn.description;
+  return 'Transaction';
 }
 
 function truncateText(value: string, maxLength = 34): string {

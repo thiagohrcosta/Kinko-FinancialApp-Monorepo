@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeInternalPath } from "./lib/redirects";
 
 // Optimistic check (cookie presence only). The token is actually validated
 // by Rails on every call made through src/lib/api.ts.
@@ -13,7 +14,9 @@ export function proxy(request: NextRequest) {
   }
 
   if ((pathname === "/login" || pathname === "/register" || pathname === "/") && hasSession) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    // Already logged in on the way back to the hosted checkout: go straight there.
+    const next = safeInternalPath(request.nextUrl.searchParams.get("next"));
+    return NextResponse.redirect(new URL(next ?? "/dashboard", request.url));
   }
 
   if (pathname === "/" && !hasSession) {

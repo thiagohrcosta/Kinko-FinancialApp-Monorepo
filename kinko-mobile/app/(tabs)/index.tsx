@@ -2,18 +2,20 @@ import { StyleSheet, Text, View, ScrollView, TouchableOpacity } from 'react-nati
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Header from '../components/header';
 import BalanceCard from '../components/cards/balance-card';
-import HomeGraphicChart from '../components/dashboards/home-graphic-chart';
+import HomeGraphicChart from '@/components/dashboards/insight-chart';
 import InsightCard from '../components/cards/insight-card';
 import { useCallback, useEffect, useState } from 'react';
 import getUserBalance from '@/services/get-user-balance';
 import { useAuth } from '@/context/auth-context';
 import { useBalanceWebSocket } from '@/hooks/use-balance-websocket';
 import { useRouter } from 'expo-router';
+import formatCurrency from '@/app/utils/currency-formatter';
 
 export default function HomeScreen() {
   const router = useRouter();
   const { token, user } = useAuth();
   const [balance, setBalanceState] = useState<{
+    available: number
     income: number
     expenses: number
   } | null>(null)
@@ -25,6 +27,7 @@ export default function HomeScreen() {
       const response = await getUserBalance()
 
       setBalanceState({
+        available: Number(response.balance),
         income: response.income,
         expenses: response.expenses
       })
@@ -61,6 +64,12 @@ export default function HomeScreen() {
           <Text style={styles.welcomeText}>Welcome back {user?.full_name || 'User'}</Text>
         </View>
         {balance && (
+          <View style={styles.availableCard}>
+            <Text style={styles.availableLabel}>Balance</Text>
+            <Text style={styles.availableValue}>{formatCurrency(balance.available)}</Text>
+          </View>
+        )}
+        {balance && (
           <View style={styles.balanceContainer}>
             <BalanceCard
               kind="Income"
@@ -74,6 +83,7 @@ export default function HomeScreen() {
             />
           </View>
         )}
+        {balance && <Text style={styles.periodText}>Income and expenses: last 30 days</Text>}
         <HomeGraphicChart />
         <InsightCard />
 
@@ -106,6 +116,34 @@ const styles = StyleSheet.create({
   welcomeText: {
     fontSize: 20,
     fontWeight: 'bold',
+  },
+  availableCard: {
+    marginTop: 20,
+    marginHorizontal: 20,
+    borderRadius: 12,
+    backgroundColor: '#fff',
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  availableLabel: {
+    fontSize: 14,
+    color: '#6b7280',
+  },
+  availableValue: {
+    marginTop: 4,
+    fontSize: 28,
+    fontWeight: 'bold',
+  },
+  periodText: {
+    marginTop: -8,
+    marginBottom: 12,
+    paddingHorizontal: 20,
+    fontSize: 12,
+    color: '#6b7280',
   },
   balanceContainer: {
     marginTop: 20,

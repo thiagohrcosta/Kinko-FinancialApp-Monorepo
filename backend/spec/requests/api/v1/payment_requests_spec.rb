@@ -38,7 +38,7 @@ RSpec.describe "Api::V1::PaymentRequests (payer side)", type: :request do
     it "returns 422 for an invalid code and 404 for an unknown one" do
       get "/api/v1/payment_requests/KNK1NOPE", headers: headers
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(json["error"]).to eq("Invalid payment code")
+      expect(json["error"]).to include("code" => "invalid_payment_code", "message" => "Invalid payment code")
 
       get "/api/v1/payment_requests/#{Payments::PaymentCode.generate}", headers: headers
       expect(response).to have_http_status(:not_found)
@@ -82,22 +82,22 @@ RSpec.describe "Api::V1::PaymentRequests (payer side)", type: :request do
       big = create(:payment_request, merchant: merchant, amount_cents: 500_00)
       post "/api/v1/payment_requests/#{big.code}/pay", headers: headers
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(json["error"]).to eq("Insufficient funds")
+      expect(json["error"]).to include("type" => "payment_error", "code" => "insufficient_funds")
 
       lapsed = create(:payment_request, merchant: merchant)
       lapsed.update_columns(expires_at: 1.minute.ago)
       post "/api/v1/payment_requests/#{lapsed.code}/pay", headers: headers
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(json["error"]).to eq("Payment request expired")
+      expect(error_code).to eq("expired")
       expect(lapsed.reload.status).to eq("expired")
 
       canceled = create(:payment_request, merchant: merchant, status: "canceled", canceled_at: Time.current)
       post "/api/v1/payment_requests/#{canceled.code}/pay", headers: headers
-      expect(json["error"]).to eq("Payment request canceled")
+      expect(error_code).to eq("canceled")
 
       post "/api/v1/payment_requests/#{charge.code}/pay", headers: jwt_headers(merchant)
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(json["error"]).to eq("Cannot pay your own payment request")
+      expect(error_code).to eq("own_payment_request")
     end
   end
 

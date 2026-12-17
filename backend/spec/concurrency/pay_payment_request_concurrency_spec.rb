@@ -67,7 +67,7 @@ RSpec.describe "Concurrent payment request payments", type: :model do
     results = race(2) do |i|
       Payments::PayPaymentRequest.new.call(code: charges[i].code, payer: payers.first)
       :paid
-    rescue Accounts::InsufficientFunds
+    rescue Payments::InsufficientFunds
       :insufficient
     end
 
