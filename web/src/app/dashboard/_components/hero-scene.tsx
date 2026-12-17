@@ -99,7 +99,7 @@ export function HeroScene({ children }: { children: ReactNode }) {
 
       {/* Back: Mount Fuji with mist */}
       <div aria-hidden className="pointer-events-none absolute right-[22%] bottom-0 -z-10 hidden w-[460px] md:block" style={depth(6)}>
-        <Image src="/art/fuji.png" alt="" width={394} height={118} className="animate-fade h-auto w-full opacity-90" priority />
+        <Image src="/art/fuji.png" alt="" width={394} height={118} className="animate-fade h-auto w-full opacity-90" />
         <div className="animate-mist absolute inset-x-[-10%] bottom-1 h-10 rounded-full bg-white/70 blur-xl" />
       </div>
 
@@ -110,7 +110,7 @@ export function HeroScene({ children }: { children: ReactNode }) {
 
       {/* Front: the branch swaying from the top-right corner */}
       <div aria-hidden className="pointer-events-none absolute -top-3 -right-6 -z-10 w-[300px] sm:w-[440px] lg:w-[520px]" style={depth(18)}>
-        <Image src="/art/sakura-branch.png" alt="" width={491} height={210} className="animate-sway h-auto w-full drop-shadow-[0_6px_10px_rgba(208,28,28,0.12)]" priority />
+        <Image src="/art/sakura-branch.png" alt="" width={491} height={210} className="animate-sway h-auto w-full drop-shadow-[0_6px_10px_rgba(208,28,28,0.12)]" loading="eager" fetchPriority="high" />
       </div>
 
       {/* Air: petals drifting across the top */}

@@ -19,7 +19,9 @@ function groupByDay(transactions: Transaction[]) {
   const groups = new Map<string, Transaction[]>();
   for (const tx of transactions) {
     const key = dayKey(tx.created_at);
-    groups.set(key, [...(groups.get(key) ?? []), tx]);
+    const day = groups.get(key);
+    if (day) day.push(tx);
+    else groups.set(key, [tx]);
   }
   return [...groups.entries()].map(([day, items]) => ({ day, label: formatDayHeading(day), items }));
 }
@@ -30,8 +32,15 @@ async function Statement({ searchParams }: { searchParams: PageProps<"/dashboard
   const month = parseMonth(params.month, current);
   const transactions = await getTransactions(month);
 
-  const credits = transactions.filter((t) => t.entry_type === "credit").reduce((s, t) => s + t.amount_cents, 0) / 100;
-  const debits = transactions.filter((t) => t.entry_type === "debit").reduce((s, t) => s + t.amount_cents, 0) / 100;
+  // One pass for both totals (in cents, so the sums stay exact).
+  let creditCents = 0;
+  let debitCents = 0;
+  for (const t of transactions) {
+    if (t.entry_type === "credit") creditCents += t.amount_cents;
+    else if (t.entry_type === "debit") debitCents += t.amount_cents;
+  }
+  const credits = creditCents / 100;
+  const debits = debitCents / 100;
   const isCurrent = month === current;
 
   return (

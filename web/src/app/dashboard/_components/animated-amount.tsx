@@ -1,64 +1,68 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { EyeIcon, EyeOffIcon } from "@/components/line-icons";
+import { currencyFormatter } from "@/lib/format";
 
-const LOCALE = "en-US";
 const HIDE_KEY = "kinko:hide-balances";
 const HIDE_EVENT = "kinko:hide-balances";
+const MASK = "••••••";
 
-function format(value: number, currency: string) {
-  return new Intl.NumberFormat(LOCALE, { style: "currency", currency }).format(value);
+/*
+ * "Hide balances" preference, shared by every amount on the page and kept in this browser.
+ * The value is cached in memory: getSnapshot runs on every render of every subscriber, and
+ * reading localStorage there would hit synchronous storage each time.
+ */
+let hiddenCache: boolean | null = null;
+
+function readHidden() {
+  if (hiddenCache === null) {
+    try {
+      hiddenCache = localStorage.getItem(HIDE_KEY) === "1";
+    } catch {
+      hiddenCache = false; // storage blocked (e.g. privacy mode)
+    }
+  }
+  return hiddenCache;
 }
 
-/** "Hide balances" preference, shared by every amount on the page and kept in this browser. */
 function subscribe(callback: () => void) {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== null && e.key !== HIDE_KEY) return;
+    hiddenCache = null; // changed in another tab: read it again
+    callback();
+  };
   window.addEventListener(HIDE_EVENT, callback);
-  window.addEventListener("storage", callback);
+  window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener(HIDE_EVENT, callback);
-    window.removeEventListener("storage", callback);
+    window.removeEventListener("storage", onStorage);
   };
 }
+
 function useHidden() {
-  return useSyncExternalStore(
-    subscribe,
-    () => localStorage.getItem(HIDE_KEY) === "1",
-    () => false,
-  );
+  return useSyncExternalStore(subscribe, readHidden, () => false);
 }
+
 function setHidden(hidden: boolean) {
-  localStorage.setItem(HIDE_KEY, hidden ? "1" : "0");
+  hiddenCache = hidden;
+  try {
+    localStorage.setItem(HIDE_KEY, hidden ? "1" : "0");
+  } catch {
+    // not persisted, but still applied to this page
+  }
   window.dispatchEvent(new Event(HIDE_EVENT));
 }
 
-/** Counts up to the value once (ease-out), unless the user prefers reduced motion. */
-function useCountUp(target: number, duration = 1100) {
-  const [value, setValue] = useState(target);
-  const started = useRef(false);
+const DURATION = 1100;
 
-  useEffect(() => {
-    if (started.current) {
-      setValue(target);
-      return;
-    }
-    started.current = true;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || target === 0) return;
-
-    let frame = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      setValue(target * (1 - Math.pow(1 - t, 3)));
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, duration]);
-
-  return value;
-}
-
+/**
+ * Counts up to the value once (ease-out), unless the user prefers reduced motion.
+ * The animation writes each frame straight into the text node instead of going through
+ * React state: ~60 values a second would otherwise mean ~60 re-renders a second.
+ * The server-rendered text is already the final value, so React and the DOM agree
+ * again when the animation ends.
+ */
 export function AnimatedAmount({
   value,
   currency = "USD",
@@ -68,11 +72,41 @@ export function AnimatedAmount({
   currency?: string;
   className?: string;
 }) {
-  const shown = useCountUp(value);
   const hidden = useHidden();
+  const textRef = useRef<HTMLSpanElement>(null);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (value === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const fmt = currencyFormatter(currency);
+    // Update the text node React rendered (not textContent, which would replace it),
+    // and leave it alone while the amounts are masked.
+    const write = (v: number) => {
+      const node = textRef.current?.firstChild;
+      if (node && node.nodeValue !== MASK) node.nodeValue = fmt.format(v);
+    };
+
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / DURATION);
+      write(value * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    // If value changes mid-animation, React has already written the new text: just stop.
+    return () => cancelAnimationFrame(frame);
+  }, [value, currency]);
+
+  const formatted = currencyFormatter(currency).format(value);
   return (
-    <span className={`tabular-nums ${className}`} aria-label={hidden ? "Hidden amount" : format(value, currency)}>
-      <span aria-hidden>{hidden ? "••••••" : format(shown, currency)}</span>
+    <span className={`tabular-nums ${className}`} aria-label={hidden ? "Hidden amount" : formatted}>
+      <span ref={textRef} aria-hidden>
+        {hidden ? MASK : formatted}
+      </span>
     </span>
   );
 }

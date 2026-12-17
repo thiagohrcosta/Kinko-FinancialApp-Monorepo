@@ -40,9 +40,11 @@ async function buildInsights(): Promise<Insight[]> {
     });
   }
 
-  const biggest = transactions
-    .filter((t) => t.entry_type === "debit")
-    .sort((a, b) => b.amount_cents - a.amount_cents)[0];
+  // Largest debit in one pass (no filtered copy, no sort).
+  let biggest: (typeof transactions)[number] | undefined;
+  for (const t of transactions) {
+    if (t.entry_type === "debit" && (!biggest || t.amount_cents > biggest.amount_cents)) biggest = t;
+  }
   if (biggest) {
     insights.push({
       tone: "tip",

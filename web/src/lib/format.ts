@@ -4,22 +4,42 @@
 export const DISPLAY_TIME_ZONE = "UTC";
 const LOCALE = "en-US";
 
-export function formatCurrency(value: number, currency = "USD") {
-  return new Intl.NumberFormat(LOCALE, { style: "currency", currency }).format(value);
+// Building an Intl formatter is far more expensive than calling format() on one, and a
+// page formats dozens of values (chart tooltips, statements, charge lists): build each once.
+const currencyFormatters = new Map<string, Intl.NumberFormat>();
+
+/** Shared Intl.NumberFormat for a currency (one instance per currency code). */
+export function currencyFormatter(currency = "USD") {
+  let fmt = currencyFormatters.get(currency);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(LOCALE, { style: "currency", currency });
+    currencyFormatters.set(currency, fmt);
+  }
+  return fmt;
 }
+
+export function formatCurrency(value: number, currency = "USD") {
+  return currencyFormatter(currency).format(value);
+}
+
+const DATE = new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric", timeZone: DISPLAY_TIME_ZONE });
+const TIME = new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: DISPLAY_TIME_ZONE });
+const DAY_HEADING = new Intl.DateTimeFormat(LOCALE, {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  timeZone: DISPLAY_TIME_ZONE,
+});
+const MONTH_LABEL = new Intl.DateTimeFormat(LOCALE, { month: "long", year: "numeric", timeZone: DISPLAY_TIME_ZONE });
 
 /** "Nov 6" */
 export function formatDate(iso: string) {
-  return new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric", timeZone: DISPLAY_TIME_ZONE }).format(
-    new Date(iso),
-  );
+  return DATE.format(new Date(iso));
 }
 
 /** "1:30 AM" */
 export function formatTime(iso: string) {
-  return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: DISPLAY_TIME_ZONE }).format(
-    new Date(iso),
-  );
+  return TIME.format(new Date(iso));
 }
 
 /** Entry date (YYYY-MM-DD) in the display zone — used to group the statement by day. */
@@ -29,12 +49,7 @@ export function dayKey(iso: string) {
 
 /** "Friday, November 6" */
 export function formatDayHeading(day: string) {
-  return new Intl.DateTimeFormat(LOCALE, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    timeZone: DISPLAY_TIME_ZONE,
-  }).format(new Date(`${day}T12:00:00Z`));
+  return DAY_HEADING.format(new Date(`${day}T12:00:00Z`));
 }
 
 // Accepted (USD): "1234", "1234.5", "1234.56", "1,234.56", "1234,56" (comma decimal).
@@ -69,7 +84,5 @@ export function shiftMonth(key: string, delta: number) {
 /** "November 2026" */
 export function monthLabel(key: string) {
   const [y, m] = key.split("-").map(Number);
-  return new Intl.DateTimeFormat(LOCALE, { month: "long", year: "numeric", timeZone: DISPLAY_TIME_ZONE }).format(
-    new Date(Date.UTC(y, m - 1, 15)),
-  );
+  return MONTH_LABEL.format(new Date(Date.UTC(y, m - 1, 15)));
 }
