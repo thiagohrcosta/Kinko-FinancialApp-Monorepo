@@ -151,6 +151,11 @@ Charge lifecycle: `pending` → `paid` | `canceled` | `expired`. A paid charge c
 | **Integration guide**: [docs/integrating-kinko.md](docs/integrating-kinko.md) | Step by step for another application: credentials, create a charge and redirect, receive and verify webhooks, refunds, test mode, errors |
 | **Gateway reference**: [backend/docs/payment-gateway.md](backend/docs/payment-gateway.md) | Exact behavior: authentication rules, lifecycle, webhook delivery and signatures, errors |
 
+![Kinko interactive API reference: the Charges section, Create a charge and List charges with request samples and responses](docs/screenshots/payment-gateway/api-docs.gif)
+
+*The interactive API reference at `/api-docs`, branded with the Kinko identity: every endpoint with its parameters,
+request samples and response schemas, plus a "Test Request" button that sends real calls with a test key.*
+
 ### Try it in 5 minutes
 
 ```bash
