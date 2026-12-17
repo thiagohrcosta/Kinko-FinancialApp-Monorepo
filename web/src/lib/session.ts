@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { cache } from "react";
 
 export const TOKEN_COOKIE = "kinko_token";
 export const USER_COOKIE = "kinko_user";
@@ -39,7 +40,12 @@ export async function getToken(): Promise<string | null> {
   return (await cookies()).get(TOKEN_COOKIE)?.value ?? null;
 }
 
-export async function getSessionUser(): Promise<SessionUser | null> {
+/**
+ * The signed-in user from the session cookie. The dashboard reads it in several
+ * components (layout menus, greeting, quick actions, promo): React.cache parses the
+ * cookie once per request and shares the result.
+ */
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const raw = (await cookies()).get(USER_COOKIE)?.value;
   if (!raw) return null;
   try {
@@ -47,4 +53,4 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   } catch {
     return null;
   }
-}
+});

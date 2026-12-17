@@ -20,6 +20,9 @@ function compact(value: number) {
   return `$${Math.round(value)}`;
 }
 
+/** One decimal is sub-pixel at this viewBox: full float precision only bloats the HTML and RSC payload. */
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
 /** Smooth Catmull-Rom curve (like d3.curveCatmullRom in the app), converted to Bézier. */
 function smoothPath(points: [number, number][]) {
   if (points.length === 0) return "";
@@ -33,7 +36,7 @@ function smoothPath(points: [number, number][]) {
     const c1y = Math.min(H - PAD_Y, p1[1] + (p2[1] - p0[1]) / 6);
     const c2x = p2[0] - (p3[0] - p1[0]) / 6;
     const c2y = Math.min(H - PAD_Y, p2[1] - (p3[1] - p1[1]) / 6);
-    d += ` C${c1x},${c1y} ${c2x},${c2y} ${p2[0]},${p2[1]}`;
+    d += ` C${r1(c1x)},${r1(c1y)} ${r1(c2x)},${r1(c2y)} ${p2[0]},${p2[1]}`;
   }
   return d;
 }
@@ -59,9 +62,9 @@ export async function InsightsChart({
   const ticks = [0, 1, 2, 3, 4].map((t) => (max / 4) * t);
 
   const series = (values: number[]) => {
-    const pts = values.map((v, i) => [x(i), y(v)] as [number, number]);
+    const pts = values.map((v, i) => [r1(x(i)), r1(y(v))] as [number, number]);
     const line = smoothPath(pts);
-    const area = `${line} L${x(n - 1)},${H - PAD_Y} L${x(0)},${H - PAD_Y} Z`;
+    const area = `${line} L${r1(x(n - 1))},${H - PAD_Y} L${r1(x(0))},${H - PAD_Y} Z`;
     return { line, area, last: pts.at(-1) };
   };
   const income = series(data.income);
@@ -122,8 +125,8 @@ export async function InsightsChart({
                 key={t}
                 x1={0}
                 x2={W}
-                y1={y(t)}
-                y2={y(t)}
+                y1={r1(y(t))}
+                y2={r1(y(t))}
                 stroke={t === 0 ? "rgba(31,33,42,0.12)" : "rgba(208,28,28,0.07)"}
                 strokeDasharray={t === 0 ? undefined : "4 6"}
                 vectorEffect="non-scaling-stroke"
@@ -166,7 +169,7 @@ export async function InsightsChart({
                   key={color}
                   aria-hidden
                   className="animate-fade absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow"
-                  style={{ left: `${(p[0] / W) * 100}%`, top: `${(p[1] / H) * 100}%`, background: color, "--delay": delay } as React.CSSProperties}
+                  style={{ left: `${r1((p[0] / W) * 100)}%`, top: `${r1((p[1] / H) * 100)}%`, background: color, "--delay": delay } as React.CSSProperties}
                 />
               ),
           )}
@@ -203,7 +206,7 @@ export async function InsightsChart({
           <span
             key={i}
             className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
-            style={{ left: `${(x(i) / W) * 100}%` }}
+            style={{ left: `${r1((x(i) / W) * 100)}%` }}
           >
             {formatDate(data.dates[i])}
           </span>

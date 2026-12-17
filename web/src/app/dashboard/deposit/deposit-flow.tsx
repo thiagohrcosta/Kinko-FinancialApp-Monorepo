@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { loadStripe, type Appearance, type Stripe } from "@stripe/stripe-js";
+// The "pure" entry has no side effects: the main "@stripe/stripe-js" entry injects Stripe.js
+// (~280 KB) as soon as this module is evaluated, i.e. on every visit to this page.
+// With it, Stripe.js only downloads when loadStripe() runs, after the user submits an amount.
+import { loadStripe } from "@stripe/stripe-js/pure";
+import type { Appearance, Stripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { formatCurrency } from "@/lib/format";
 import { validateDepositAmount } from "@/lib/deposit-rules";
