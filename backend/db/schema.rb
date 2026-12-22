@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -94,6 +94,35 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
     t.check_constraint "fee_cents >= 0 AND fee_cents <= amount_cents", name: "payment_requests_fee_valid"
     t.check_constraint "status::text <> 'paid'::text OR paid_at IS NOT NULL AND (payer_account_id IS NOT NULL OR NOT livemode)", name: "payment_requests_paid_has_payer"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'paid'::character varying::text, 'canceled'::character varying::text, 'expired'::character varying::text])", name: "payment_requests_status_valid"
+  end
+
+  create_table "payouts", force: :cascade do |t|
+    t.bigint "amount_cents", null: false
+    t.datetime "created_at", null: false
+    t.string "currency", null: false
+    t.string "description", limit: 140, null: false
+    t.bigint "destination_account_id", null: false
+    t.string "external_reference", limit: 100
+    t.string "failure_code"
+    t.string "idempotency_key", null: false
+    t.boolean "livemode", default: true, null: false
+    t.bigint "merchant_account_id", null: false
+    t.bigint "merchant_api_key_id"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "paid_at"
+    t.uuid "public_id", default: -> { "gen_random_uuid()" }, null: false
+    t.string "request_fingerprint", null: false
+    t.string "status", default: "pending", null: false
+    t.datetime "updated_at", null: false
+    t.index ["destination_account_id"], name: "index_payouts_on_destination_account_id"
+    t.index ["merchant_account_id", "livemode", "idempotency_key"], name: "index_payouts_on_merchant_mode_and_idempotency_key", unique: true
+    t.index ["merchant_account_id"], name: "index_payouts_on_merchant_account_id"
+    t.index ["merchant_api_key_id"], name: "index_payouts_on_merchant_api_key_id"
+    t.index ["public_id"], name: "index_payouts_on_public_id", unique: true
+    t.check_constraint "(status::text = 'paid'::text) = (paid_at IS NOT NULL)", name: "payouts_paid_at_matches_status"
+    t.check_constraint "amount_cents > 0", name: "payouts_amount_positive"
+    t.check_constraint "merchant_account_id <> destination_account_id", name: "payouts_accounts_differ"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'paid'::character varying::text, 'failed'::character varying::text])", name: "payouts_status_valid"
   end
 
   create_table "refunds", force: :cascade do |t|
@@ -355,6 +384,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
   add_foreign_key "payment_requests", "accounts", column: "merchant_account_id"
   add_foreign_key "payment_requests", "accounts", column: "payer_account_id"
   add_foreign_key "payment_requests", "merchant_api_keys"
+  add_foreign_key "payouts", "accounts", column: "destination_account_id"
+  add_foreign_key "payouts", "accounts", column: "merchant_account_id"
+  add_foreign_key "payouts", "merchant_api_keys"
   add_foreign_key "refunds", "payment_requests"
   add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade

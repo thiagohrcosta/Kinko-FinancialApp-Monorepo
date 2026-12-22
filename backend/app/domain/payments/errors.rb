@@ -95,4 +95,16 @@ module Payments
     self.type = "payment_error"
     def self.default_message = "Your balance is too low to refund this amount"
   end
+
+  # The destination of a payout doesn't exist.
+  class AccountNotFound < PaymentError
+    self.code = "account_not_found"
+    self.http_status = :not_found
+    def self.default_message = "Destination account not found"
+  end
+
+  class SameAccount < PaymentError
+    self.code = "same_account"
+    def self.default_message = "The destination must be a different account"
+  end
 end

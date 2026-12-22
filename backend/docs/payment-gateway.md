@@ -20,12 +20,13 @@ test mode). They never get or use Stripe credentials.
 
 | Credential | Header | Can use |
 | --- | --- | --- |
-| API key (server-to-server) | `Authorization: Bearer kinko_sk_…` | `payment_requests` |
+| API key (server-to-server) | `Authorization: Bearer kinko_sk_…` | `payment_requests`, `refunds` and `payouts` |
 | Dashboard session (JWT from `/api/v1/auth/login`) | `Authorization: Bearer <jwt>` | everything below, including `api_keys` and `webhook_endpoint` |
 
 * Only **business** accounts can use the merchant API (`403`, code `business_account_required`).
 * API keys **cannot** manage API keys or webhooks (`403`), so a leaked key cannot
-  create new keys or redirect your webhooks.
+  create new keys or redirect your webhooks. A live key **can** spend your balance
+  (refunds and payouts), so keep it on your server only.
 * Keys are shown **once**, at creation. Kinko stores only their SHA-256 digest.
   Revoke a key you no longer trust: it stops working right away.
 
@@ -121,6 +122,20 @@ A pending charge past `expires_at` is reported and treated as `expired` right aw
 A background job (`ExpirePaymentRequestsJob`, every 5 minutes) persists the change
 and sends the webhook.
 
+## Payouts
+
+`POST /api/v1/merchant/payouts` sends money from the merchant's balance to another Kinko
+account, for example a marketplace paying a seller. Request and response fields are in the
+[integration guide](../../docs/integrating-kinko.md#34-pay-out-a-seller).
+
+* **One transaction.** `Payments::CreatePayout` locks both accounts, then writes the payout,
+  its two ledger entries (`transaction_id` = payout id) and the webhook outbox row.
+* **`Idempotency-Key` is required.** A retry returns the payout already paid; different
+  parameters return `409 idempotency_conflict`.
+* **Too little balance:** `422 insufficient_funds`. The payout is saved as `failed`, without
+  ledger entries, and `payout.failed` is sent once. The same key retries that same payout.
+* **Test keys** create `paid` payouts without checking the balance or touching the ledger.
+
 ## Webhooks
 
 Set your endpoint in the dashboard or with
@@ -143,7 +158,7 @@ payload, attempts and your server's response code, and can be sent again
 ### Events
 
 `payment_request.paid`, `payment_request.canceled`, `payment_request.expired`,
-`payment_request.refunded`
+`payment_request.refunded`, `payout.paid`, `payout.failed`
 
 ```http
 POST /your/webhook HTTP/1.1
@@ -162,7 +177,7 @@ Kinko-Signature: t=1794015623,v1=5f2b…
 }
 ```
 
-* `data` is the same object the API returns for the charge.
+* `data` is the same object the API returns for the charge (or the payout, for `payout.*`).
 * Answer with any `2xx` within 5 seconds. Other responses, timeouts and network
   errors are retried after 1 min, 5 min, 30 min, 2 h, 6 h, 12 h and 24 h (with a
   little jitter): 8 attempts over about 45 hours. After that the delivery is marked
@@ -235,9 +250,9 @@ Every error has the same shape. Match on `code`; `message` is for humans and may
 | `400` | `parameter_missing` |
 | `401` | `authentication_required`, `invalid_api_key`, `invalid_token` |
 | `403` | `business_account_required`, `session_required` |
-| `404` | `resource_missing` (not found, another merchant's, or the other mode's) |
+| `404` | `resource_missing` (not found, another merchant's, or the other mode's), `account_not_found` |
 | `409` | `idempotency_conflict`, `already_paid` |
-| `422` | `parameter_invalid`, `validation_failed` (with `details`), `invalid_payment_code`, `expired`, `canceled`, `not_cancelable`, `own_payment_request`, `insufficient_funds`, `test_mode_charge`, `live_mode_charge`, `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund` |
+| `422` | `parameter_invalid`, `validation_failed` (with `details`), `invalid_payment_code`, `expired`, `canceled`, `not_cancelable`, `own_payment_request`, `insufficient_funds`, `test_mode_charge`, `live_mode_charge`, `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund`, `same_account` |
 
 The full list, with descriptions, is the `ErrorCode` schema in [openapi.yaml](openapi.yaml); a
 spec checks it against the codes the code can raise.

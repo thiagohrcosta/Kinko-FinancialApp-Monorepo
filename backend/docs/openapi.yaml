@@ -42,6 +42,8 @@ tags:
     description: Create, read, list and cancel charges (payment requests).
   - name: Refunds
     description: Give money back for a paid charge.
+  - name: Payouts
+    description: Send money from your Kinko balance to another Kinko account.
   - name: Test mode
     description: Pay test charges without moving money.
   - name: Checkout
@@ -241,6 +243,80 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Refund" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/merchant/payouts:
+    post:
+      tags: [Payouts]
+      operationId: createPayout
+      summary: Pay another Kinko account
+      description: |
+        Moves money from your Kinko balance to `destination_account_uuid`, immediately and in one ledger transaction.
+        Use it to pay a seller their share of a sale. You compute the amount: Kinko does not deduct your commission.
+
+        `Idempotency-Key` is **required**. A retry with the same key and parameters never pays twice: it returns the
+        payout already paid (`200`). If your balance is too low you get `422 insufficient_funds`, no money moves, the
+        payout is recorded as `failed` and `payout.failed` is sent; add funds and retry with the **same key**.
+
+        Test keys create test payouts, which are `paid` without checking the balance or moving money.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Your unique id for this payout. Up to 255 characters.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+        - $ref: "#/components/parameters/DashboardMode"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePayout"
+            example:
+              destination_account_uuid: 0b8f8a3e-5f0c-4a52-9d53-0e3a3b1f7c11
+              amount_cents: 11691
+              description: "Sale #1001"
+              external_reference: ord_1001
+              metadata: { seller_id: s_7 }
+      responses:
+        "201":
+          description: Paid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payout" }
+        "200":
+          description: Already paid by an earlier request with the same `Idempotency-Key` and the same parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payout" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: "The destination account doesn't exist (`account_not_found`)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/merchant/payouts/{id}:
+    get:
+      tags: [Payouts]
+      operationId: getPayout
+      summary: Retrieve a payout
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/DashboardMode"
+      responses:
+        "200":
+          description: The payout.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payout" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/merchant/api_keys:
     get:
@@ -577,6 +653,22 @@ webhooks:
       parameters: *webhook-headers
       requestBody: *webhook-body
       responses: *webhook-responses
+  payout.paid:
+    post:
+      summary: A payout was paid
+      description: "`data` is the payout."
+      parameters: *webhook-headers
+      requestBody: *webhook-body
+      responses: *webhook-responses
+  payout.failed:
+    post:
+      summary: A payout failed and no money moved
+      description: |
+        `data` is the payout; `failure_code` says why. Sent once per payout, even if retries fail again. Retrying with
+        the same `Idempotency-Key` can still pay it, and then `payout.paid` is sent.
+      parameters: *webhook-headers
+      requestBody: *webhook-body
+      responses: *webhook-responses
 
 components:
   securitySchemes:
@@ -761,6 +853,45 @@ components:
         status: { type: string, enum: [succeeded] }
         created_at: { type: string, format: date-time }
 
+    CreatePayout:
+      type: object
+      required: [destination_account_uuid, amount_cents, description]
+      properties:
+        destination_account_uuid: { type: string, format: uuid, description: The Kinko account number to pay. }
+        amount_cents: { type: integer, minimum: 1, description: Amount in cents. }
+        description: { type: string, maxLength: 140, description: Shown in both statements. }
+        external_reference: { type: string, maxLength: 100, description: Your own id. }
+        metadata:
+          type: object
+          maxProperties: 20
+          additionalProperties: { type: string, maxLength: 500 }
+          description: Up to 20 key/values, returned as strings.
+
+    Payout:
+      type: object
+      required: [id, object, livemode, status, amount_cents, currency, destination_account_uuid, description,
+                 external_reference, metadata, failure_code, paid_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        object: { const: payout }
+        livemode: { type: boolean }
+        status: { type: string, enum: [paid, failed] }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        destination_account_uuid: { type: string, format: uuid }
+        description: { type: string }
+        external_reference: { type: [string, "null"] }
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+        failure_code:
+          type: [string, "null"]
+          enum: [insufficient_funds, null]
+          description: Why a `failed` payout failed.
+        paid_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
     Checkout:
       type: object
       required: [object, code, livemode, status, amount_cents, currency, description, expires_at, paid_at, merchant,
@@ -866,7 +997,8 @@ components:
 
     EventType:
       type: string
-      enum: [payment_request.paid, payment_request.canceled, payment_request.expired, payment_request.refunded]
+      enum: [payment_request.paid, payment_request.canceled, payment_request.expired, payment_request.refunded,
+             payout.paid, payout.failed]
 
     Event:
       type: object
@@ -877,7 +1009,11 @@ components:
         type: { $ref: "#/components/schemas/EventType" }
         livemode: { type: boolean }
         created_at: { type: string, format: date-time }
-        data: { $ref: "#/components/schemas/PaymentRequest" }
+        data:
+          description: The charge for `payment_request.*` events, the payout for `payout.*` events.
+          oneOf:
+            - $ref: "#/components/schemas/PaymentRequest"
+            - $ref: "#/components/schemas/Payout"
 
     ErrorCode:
       type: string
@@ -900,17 +1036,19 @@ components:
         | `not_cancelable` | 422 | Only pending charges can be canceled |
         | `own_payment_request` | 422 | A merchant tried to pay its own charge |
         | `invalid_payment_code` | 422 | The payment code is malformed or fails its checksum |
-        | `insufficient_funds` | 422 | The customer's balance is too low |
+        | `insufficient_funds` | 422 | The balance is too low: the customer's for a payment, yours for a payout |
         | `test_mode_charge` | 422 | A test charge can't be paid with real balance |
         | `live_mode_charge` | 422 | Only test charges can be simulated |
         | `not_refundable` | 422 | Only paid charges can be refunded |
         | `refund_exceeds_amount` | 422 | More than what is left to refund |
         | `insufficient_funds_for_refund` | 422 | Your balance is too low for the refund |
+        | `account_not_found` | 404 | The payout's destination account doesn't exist |
+        | `same_account` | 422 | A payout can't go to your own account |
       enum: [parameter_missing, parameter_invalid, validation_failed, authentication_required, invalid_api_key,
              invalid_token, business_account_required, session_required, resource_missing, idempotency_conflict,
              already_paid, expired, canceled, not_cancelable, own_payment_request, invalid_payment_code,
              insufficient_funds, test_mode_charge, live_mode_charge, not_refundable, refund_exceeds_amount,
-             insufficient_funds_for_refund]
+             insufficient_funds_for_refund, account_not_found, same_account]
 
     Error:
       type: object

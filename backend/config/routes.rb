@@ -55,6 +55,7 @@ Rails.application.routes.draw do
           end
           resources :refunds, only: [ :index, :create ]
         end
+        resources :payouts, only: [ :show, :create ]
         resources :api_keys, only: [ :index, :create, :destroy ]
         resource :webhook_endpoint, only: [ :show, :update, :destroy ] do
           post :rotate_secret

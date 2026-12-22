@@ -83,6 +83,23 @@ RSpec.describe "API reference (docs/openapi.yaml)", type: :request do
       expect(WebhookDelivery.pluck(:event_type)).to contain_exactly("payment_request.paid", "payment_request.refunded")
     end
 
+    it "for payouts: paid, failed and their webhook events" do
+      fund(merchant, 10_00)
+      body = { destination_account_uuid: payer.primary_account.uuid, amount_cents: 9_00, description: "Sale #1" }
+
+      post "/api/v1/merchant/payouts", params: body, headers: api_key_headers(key).merge("Idempotency-Key" => "p1"), as: :json
+      expect_valid("Payout", json)
+      get "/api/v1/merchant/payouts/#{json['id']}", headers: api_key_headers(key)
+      expect_valid("Payout", json)
+
+      post "/api/v1/merchant/payouts", params: body, headers: api_key_headers(key).merge("Idempotency-Key" => "p2"), as: :json
+      expect_valid("Error", json)
+      expect_valid("Payout", Payout.find_by!(idempotency_key: "p2").as_merchant_json.deep_stringify_keys)
+
+      WebhookDelivery.find_each { |d| expect_valid("Event", d.payload) }
+      expect(WebhookDelivery.pluck(:event_type)).to contain_exactly("payout.paid", "payout.failed")
+    end
+
     it "for test mode, credentials, webhooks and errors" do
       post "/api/v1/merchant/payment_requests", params: { amount_cents: 1_00, description: "Test" },
                                                 headers: api_key_headers(test_key), as: :json

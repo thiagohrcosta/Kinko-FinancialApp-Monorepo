@@ -206,6 +206,45 @@ Partial refunds can repeat until the whole amount is refunded. The money comes b
 too low the call fails with `insufficient_funds_for_refund` and nothing changes. A refunded charge stays `paid`, with
 `amount_refunded_cents` and `refunded: true` once fully refunded, and you receive `payment_request.refunded`.
 
+### 3.4 Pay out a seller
+
+A marketplace collects the whole price with a charge, keeps its commission and pays the rest to the seller. The seller
+only gives you their **Kinko account number** (`account_uuid`). Never ask sellers for an API key: yours is enough.
+
+```
+Customer ── pays the charge: 100.00 ──▶ your Kinko account ── payout: 90.00 ──▶ seller's Kinko account
+                                        (10.00 stays with you)
+```
+
+After `payment_request.paid`, from a background job:
+
+```bash
+curl -X POST $KINKO_API_URL/api/v1/merchant/payouts \
+  -H "Authorization: Bearer $KINKO_SECRET_KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: payout-1001" \
+  -d '{ "destination_account_uuid": "0b8f8a3e-5f0c-4a52-9d53-0e3a3b1f7c11", "amount_cents": 9000,
+        "description": "Sale #1001", "external_reference": "1001" }'
+# → 201 { "id": "…", "object": "payout", "status": "paid", "amount_cents": 9000, "paid_at": "…", … }
+```
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `Idempotency-Key` (header) | yes | One per payout, stored on your side **before** the call |
+| `destination_account_uuid` | yes | The recipient's Kinko account number |
+| `amount_cents` | yes | What the recipient gets. Compute your commission in integer cents; Kinko deducts nothing |
+| `description` | yes | Up to 140 chars, shown in both statements |
+| `external_reference` | no | Your id (up to 100 chars) |
+| `metadata` | no | Up to 20 string key/values |
+
+* The money moves immediately: a `2xx` means the recipient has it.
+* **After a timeout or a `5xx`, retry with the same key and body.** If the first call paid, you get the same payout
+  back (`200`) and nothing moves again.
+* `422 insufficient_funds`: your balance is too low and nothing moved. The payout is `failed` and you receive
+  `payout.failed`. Add funds and retry with the **same key**; a new key would be a second payout.
+* Read one with `GET /api/v1/merchant/payouts/:id`. You also receive a `payout.paid` webhook, with the payout in `data`.
+* A payout can't be reversed, and refunding the charge later takes the whole refund from **your** balance. Pay out when
+  you no longer expect a refund.
+
 ## 4. Test mode
 
 Use the **test key** while you build. Test charges (`livemode: false`) never move money, can't be paid with a real
@@ -215,7 +254,8 @@ balance, and are only visible to test keys (and to the dashboard's **Test mode**
   the webhook (`"livemode": false`), exactly like a real payment; or
 * `POST /api/v1/merchant/payment_requests/:id/simulate_payment` from a test or CI script.
 
-Refunds, cancellation, expiry and webhooks all work in test mode.
+Refunds, payouts, cancellation, expiry and webhooks all work in test mode. Test payouts need an existing destination
+account, don't check your balance and are always `paid`.
 
 ## 5. Errors
 
@@ -239,12 +279,14 @@ Match on `code`; `message` is for humans and may change. Validation errors (`val
 | `expired`, `canceled`, `not_cancelable` | 422 | The charge's state doesn't allow it |
 | `live_mode_charge` | 422 | Only test charges can be simulated |
 | `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund` | 422 | Refund refused |
+| `account_not_found` | 404 | The payout's destination account doesn't exist |
+| `same_account`, `insufficient_funds` | 422 | Payout refused: it goes to your own account, or your balance is too low |
 
 ## 6. Going live checklist
 
 - [ ] Replace the test key with a live key (`kinko_sk_live_…`) in the server environment. Never in a browser or app.
 - [ ] Webhook URL is public `https`, verifies the signature over the raw body and de-duplicates by event id.
 - [ ] Orders are fulfilled from the webhook or a `GET`, never from the success redirect.
-- [ ] Every create and refund sends an `Idempotency-Key` (your order id).
+- [ ] Every create, refund and payout sends an `Idempotency-Key` (your order id).
 - [ ] A periodic job reconciles with `?updated_since=`.
 - [ ] `KINKO_CHECKOUT_BASE_URL` points to the public web URL of Kinko.
