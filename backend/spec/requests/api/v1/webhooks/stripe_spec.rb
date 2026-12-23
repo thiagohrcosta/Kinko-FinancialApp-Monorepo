@@ -3,7 +3,11 @@ require 'rails_helper'
 RSpec.describe "Api::V1::Webhooks::Stripe", type: :request do
   let(:user) { create(:user) }
   let(:account) { user.accounts.first }
-  let!(:system_account) { create(:account_record, uuid: ENV.fetch("SYSTEM_ACCOUNT_UUID")) }
+  # db:prepare seeds the system account on a fresh database (as in CI), so reuse it when present.
+  let!(:system_account) do
+    Account.find_by(uuid: ENV.fetch("SYSTEM_ACCOUNT_UUID")) ||
+      create(:account_record, uuid: ENV.fetch("SYSTEM_ACCOUNT_UUID"))
+  end
 
   let(:event) do
     {
