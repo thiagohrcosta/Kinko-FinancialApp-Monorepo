@@ -71,6 +71,22 @@ export function parseAmountToCents(raw: string): number | null {
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }
 
+/**
+ * Masks a USD amount while it is typed: "1234567.8" → "1,234,567.8". Keeps only digits
+ * and one decimal point with at most two decimals, so the result is always a shape
+ * parseAmountToCents accepts (a trailing "." stays while the user types the cents).
+ */
+export function maskAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, "");
+  if (!cleaned) return "";
+  const dot = cleaned.indexOf(".");
+  const intDigits = (dot === -1 ? cleaned : cleaned.slice(0, dot)).replace(/^0+(?=\d)/, "");
+  const intPart = (intDigits || "0").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  if (dot === -1) return intDigits ? intPart : "";
+  const decimals = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 2);
+  return `${intPart}.${decimals}`;
+}
+
 /** Month (YYYY-MM) in the display zone. */
 export function monthKey(date: Date) {
   return date.toISOString().slice(0, 7); // DISPLAY_TIME_ZONE is UTC
