@@ -33,6 +33,14 @@ RSpec.describe "Api::V1::Webhooks::Stripe", type: :request do
     expect(entry.reference).to eq("pi_123")
   end
 
+  it "does not mark the event processed when the system account is missing, so Stripe retries it" do
+    system_account.destroy!
+
+    expect { deliver(event) }.to raise_error(Payments::DepositService::SystemAccountMissing)
+    expect(WebhookEvent.where(event_id: "evt_123")).not_to exist
+    expect(account.ledger_entries.count).to eq(0)
+  end
+
   it "ignores a redelivered event (idempotency, #11)" do
     deliver(event)
     deliver(event)
