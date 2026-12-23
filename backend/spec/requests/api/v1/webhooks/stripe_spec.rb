@@ -3,7 +3,11 @@ require 'rails_helper'
 RSpec.describe "Api::V1::Webhooks::Stripe", type: :request do
   let(:user) { create(:user) }
   let(:account) { user.accounts.first }
-  let!(:system_account) { create(:account_record, uuid: ENV.fetch("SYSTEM_ACCOUNT_UUID")) }
+  # db:prepare seeds the system account on a fresh database (as in CI), so reuse it when present.
+  let!(:system_account) do
+    Account.find_by(uuid: ENV.fetch("SYSTEM_ACCOUNT_UUID")) ||
+      create(:account_record, uuid: ENV.fetch("SYSTEM_ACCOUNT_UUID"))
+  end
 
   let(:event) do
     {
@@ -31,6 +35,14 @@ RSpec.describe "Api::V1::Webhooks::Stripe", type: :request do
     expect(entry.amount_cents).to eq(25_00)
     expect(entry.description).to eq("Deposit from Card Payment")
     expect(entry.reference).to eq("pi_123")
+  end
+
+  it "does not mark the event processed when the system account is missing, so Stripe retries it" do
+    system_account.destroy!
+
+    expect { deliver(event) }.to raise_error(Payments::DepositService::SystemAccountMissing)
+    expect(WebhookEvent.where(event_id: "evt_123")).not_to exist
+    expect(account.ledger_entries.count).to eq(0)
   end
 
   it "ignores a redelivered event (idempotency, #11)" do

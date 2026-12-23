@@ -8,7 +8,7 @@ import { useState, useTransition } from "react";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import type { Appearance, Stripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, maskAmountInput } from "@/lib/format";
 import { validateDepositAmount } from "@/lib/deposit-rules";
 import { startDeposit } from "./actions";
 
@@ -43,7 +43,7 @@ export function DepositFlow({ publishableKey }: { publishableKey: string }) {
           <p className="text-sm text-muted">Deposit amount</p>
           <p className="text-xl font-bold tabular-nums">{formatCurrency(intent.amountCents / 100)}</p>
         </div>
-        <Elements stripe={stripe} options={{ clientSecret: intent.clientSecret, appearance }}>
+        <Elements stripe={stripe} options={{ clientSecret: intent.clientSecret, appearance, locale: "en" }}>
           <PaymentStep
             amountCents={intent.amountCents}
             onSuccess={() => setDone(intent.amountCents)}
@@ -98,8 +98,9 @@ export function DepositFlow({ publishableKey }: { publishableKey: string }) {
             id="amount"
             required
             inputMode="decimal"
+            autoComplete="off"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setAmount(maskAmountInput(e.target.value))}
             placeholder="0.00"
             className="field pl-7 text-2xl font-bold tabular-nums"
           />

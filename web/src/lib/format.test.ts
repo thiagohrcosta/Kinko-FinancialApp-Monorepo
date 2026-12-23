@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayKey, formatDate, formatDayHeading, formatTime, monthKey, monthLabel, parseAmountToCents, shiftMonth } from "./format.ts";
+import { dayKey, formatDate, formatDayHeading, formatTime, monthKey, maskAmountInput, monthLabel, parseAmountToCents, shiftMonth } from "./format.ts";
 
 test("parseAmountToCents accepts valid USD amounts", () => {
   assert.equal(parseAmountToCents("10"), 10_00);
@@ -15,6 +15,26 @@ test("parseAmountToCents accepts valid USD amounts", () => {
 test("parseAmountToCents rejects ambiguous or invalid input instead of guessing", () => {
   for (const bad of ["", "0", "0.00", "abc", "10.999", "5.125", "1.234", "1,23,4", "-5", "1e3", "10.", ".5"]) {
     assert.equal(parseAmountToCents(bad), null, `expected ${JSON.stringify(bad)} to be rejected`);
+  }
+});
+
+test("maskAmountInput groups thousands and limits cents", () => {
+  assert.equal(maskAmountInput("12000000"), "12,000,000");
+  assert.equal(maskAmountInput("1234.5"), "1,234.5");
+  assert.equal(maskAmountInput("1234.567"), "1,234.56");
+  assert.equal(maskAmountInput("1,234.56"), "1,234.56");
+  assert.equal(maskAmountInput("$ 25"), "25");
+  assert.equal(maskAmountInput("10."), "10.");
+  assert.equal(maskAmountInput(".5"), "0.5");
+  assert.equal(maskAmountInput("1.2.3"), "1.23");
+  assert.equal(maskAmountInput("007"), "7");
+  assert.equal(maskAmountInput("abc"), "");
+  assert.equal(maskAmountInput(""), "");
+});
+
+test("masked amounts parse to the same cents", () => {
+  for (const [typed, cents] of [["12000000", 12000000_00], ["1234.5", 1234_50], ["999", 999_00], ["10000.00", 10000_00]] as const) {
+    assert.equal(parseAmountToCents(maskAmountInput(typed)), cents);
   }
 });
 

@@ -17,6 +17,19 @@ RSpec.describe "Api::V1::Deposits", type: :request do
       expect(JSON.parse(response.body)).to eq("payment_intent_id" => "pi_123", "client_secret" => "pi_123_secret")
     end
 
+    it "lets Stripe pick the payment methods instead of sending payment_method_types" do
+      intent = double(id: "pi_123", client_secret: "pi_123_secret")
+      expect(Stripe::PaymentIntent).to receive(:create) do |params|
+        expect(params).not_to have_key(:payment_method_types)
+        expect(params).to include(automatic_payment_methods: { enabled: true })
+        intent
+      end
+
+      post "/api/v1/deposits", params: { amount_cents: 25_00 }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+    end
+
     it "rejects non-positive amounts without calling Stripe" do
       expect(Stripe::PaymentIntent).not_to receive(:create)
 

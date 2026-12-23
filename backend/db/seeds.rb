@@ -10,6 +10,28 @@ end
 
 seed_password = 'password123'
 
+# Kinko system account that mirrors card deposits (Payments::DepositService).
+# Without it every card deposit fails, so it is created before any demo data.
+system_user = upsert_user!(
+  email: 'system@kinko.internal',
+  full_name: 'Kinko System',
+  user_type: 'individual',
+  document_number: 'SYSTEM',
+  phone_number: '-',
+  address_number: '-',
+  address_street: '-',
+  address_neighborhood: '-',
+  address_city: '-',
+  address_state: '-',
+  address_zip_code: '-',
+  # Random and never shown: nobody signs in as the system user.
+  password: SecureRandom.hex(32)
+)
+Account.find_or_create_by!(uuid: ENV.fetch('SYSTEM_ACCOUNT_UUID')) do |account|
+  account.user = system_user
+  account.status = 'active'
+end
+
 upsert_user!(
   email: 'admin@kinko.com',
   full_name: 'Kinko Admin',
