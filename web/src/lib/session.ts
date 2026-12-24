@@ -8,6 +8,8 @@ export const USER_COOKIE = "kinko_user";
 /** The Rails-issued JWT expires after 24h (JsonWebToken.encode). */
 export const SESSION_MAX_AGE = 60 * 60 * 24;
 
+export type Role = "customer" | "admin" | "account_manager" | "general_manager";
+
 export type SessionUser = {
   id: number;
   email: string;
@@ -15,8 +17,9 @@ export type SessionUser = {
   /** Absent in sessions created before the merchant area existed: treated as individual. */
   userType?: "individual" | "business";
   /** Only decides which menus appear: Rails checks the role on every admin request. */
-  role?: "customer" | "admin";
+  role?: Role;
 };
+
 
 const cookieOptions = {
   httpOnly: true,
