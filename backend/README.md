@@ -40,6 +40,13 @@ Limits, invoices, interest and blocks are described in [docs/payment-gateway.md]
 - `bin/rails credit:daily` runs the credit calendar now (closes invoices, automatic debit, interest, blocks). Production
   schedules it every hour; development doesn't.
 
+## Staff and loans
+
+- General managers and account managers have their own endpoints, `/api/v1/management` and `/api/v1/portfolio`. Who can do
+  what, lending rules and what each number means: [`docs/staff-roles.md`](../docs/staff-roles.md).
+- `bin/rails "staff:promote[email,general_manager]"` makes a general manager; `bin/rails "staff:demote[email]"` undoes it.
+- `CreditDailyJob` also debits the loan installments of the clients who chose automatic debit.
+
 ## Environment variables
 
 Set in `backend/.env` (loaded by `docker-compose.yml`).

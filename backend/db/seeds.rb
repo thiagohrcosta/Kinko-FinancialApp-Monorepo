@@ -155,3 +155,6 @@ end
 
 puts "Seed completed: #{User.count} users and #{Account.count} accounts."
 puts "Business partners created/updated: #{target_partners}."
+
+# Demo employees and portfolios (their password is public too). Only in development.
+load Rails.root.join('db/seeds/staff_demo.rb') if Rails.env.development?

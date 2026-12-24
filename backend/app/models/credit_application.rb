@@ -3,12 +3,16 @@ class CreditApplication < ApplicationRecord
 
   belongs_to :user
   belongs_to :decided_by, class_name: "User", optional: true
+  # The account manager who proposed limits above their authority.
+  belongs_to :escalated_by, class_name: "User", optional: true
 
   validates :status, inclusion: { in: STATUSES }
   validates :due_day, inclusion: { in: ->(_) { Credit::Terms::DUE_DAYS } }
   validates :decision_reason, length: { maximum: 500 }
+  validates :proposal_reason, length: { maximum: 500 }
 
   def pending? = status == "pending"
+  def escalated? = escalated_at.present?
 
   # What the customer sees: never the score or who decided.
   def as_customer_json

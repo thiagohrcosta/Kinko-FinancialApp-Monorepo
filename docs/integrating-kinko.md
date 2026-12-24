@@ -337,6 +337,7 @@ Match on `code`; `message` is for humans and may change. Validation errors (`val
 | `parameter_invalid` | 422 | Invalid value: `expires_in`, `metadata`, `status`, `updated_since`, `amount_cents` |
 | `validation_failed` | 422 | The charge is invalid (e.g. `success_url` not an absolute https URL) |
 | `authentication_required` / `invalid_api_key` / `invalid_token` | 401 | No credential, unknown or revoked key, bad session |
+| `access_blocked` | 403 | Kinko blocked the login that owns the key: contact support. Payments you receive still settle |
 | `business_account_required` / `session_required` | 403 | Not a business account; API key on a dashboard-only endpoint |
 | `resource_missing` | 404 | Not found, another merchant's, or the other mode's |
 | `idempotency_conflict` | 409 | `Idempotency-Key` reused with different parameters |

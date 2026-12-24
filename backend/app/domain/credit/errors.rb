@@ -83,6 +83,40 @@ module Credit
     def self.default_message = "This invoice has nothing left to pay"
   end
 
+  class LoanNotOpen < CreditError
+    self.code = "loan_not_open"
+    self.http_status = :conflict
+    def self.default_message = "This loan is not waiting for this step"
+  end
+
+  class LoanOfferExpired < CreditError
+    self.code = "loan_offer_expired"
+    def self.default_message = "This offer expired. Ask for a new one."
+  end
+
+  class LoanProposalExists < CreditError
+    self.code = "loan_proposal_exists"
+    self.http_status = :conflict
+    def self.default_message = "There is already a loan request or offer waiting for an answer"
+  end
+
+  class PayEarlierInstallmentFirst < CreditError
+    self.code = "earlier_installment_unpaid"
+    def self.default_message = "Pay the earlier installments first"
+  end
+
+  class AlreadyEscalated < CreditError
+    self.code = "already_escalated"
+    self.http_status = :conflict
+    def self.default_message = "This request is waiting for a general manager"
+  end
+
+  class AboveAuthority < CreditError
+    self.code = "above_authority"
+    self.http_status = :forbidden
+    def self.default_message = "This takes the client above your authority. A general manager has to do it."
+  end
+
   class PaymentExceedsInvoice < CreditError
     self.code = "payment_exceeds_invoice"
     def self.default_message = "The payment is larger than what is left to pay on this invoice"

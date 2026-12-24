@@ -13,7 +13,13 @@ module ApplicationCable
         user_id = decoded[:user_id]
 
         user = User.find(user_id)
-        stream_from "notifications:user:#{user_id}"
+        return reject if user.access_blocked? || !user.session_current?(decoded)
+
+        # A blocked login stops receiving at once, without waiting to reconnect.
+        stream_from "notifications:user:#{user_id}", coder: ActiveSupport::JSON do |message|
+          transmit(message)
+          stop_all_streams if message["type"] == "access_blocked"
+        end
 
         Rails.logger.info("✓ NotificationsChannel subscribed: user_id=#{user_id}")
       rescue => e

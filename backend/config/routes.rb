@@ -66,6 +66,53 @@ Rails.application.routes.draw do
         end
       end
 
+      # Customer side of loans: ask, read an offer, accept, pay.
+      resources :loans, only: [ :index, :show, :create, :update ] do
+        member do
+          post :accept
+          post :refuse
+          post :pay_off
+          post "installments/:number/pay", action: :pay_installment
+        end
+      end
+
+      # Account managers (their own clients) and general managers (every client).
+      namespace :portfolio do
+        resource :overview, only: [ :show ]
+        resource :collections, only: [ :show ]
+        resources :clients, only: [ :index, :show ] do
+          member do
+            patch :limits
+            post "application/approve", action: :approve_application
+            post "application/decline", action: :decline_application
+            post "interactions", action: :add_interaction
+            post "access_block_requests", action: :request_access_block
+          end
+          resources :loans, only: [ :create ]
+        end
+        resources :interactions, only: [] do
+          member { post :complete }
+        end
+        resources :loans, only: [] do
+          member do
+            post :approve
+            post :decline
+          end
+        end
+      end
+
+      # General managers only.
+      namespace :management do
+        resource :overview, only: [ :show ]
+        resource :approvals, only: [ :show ]
+        resources :staff, only: [ :index, :create, :destroy ], controller: "staff"
+        post "assignments", to: "staff#assign"
+        resources :access_blocks, only: [ :index, :create, :destroy ]
+        post "access_block_requests/:id/approve", to: "access_blocks#approve"
+        post "access_block_requests/:id/reject", to: "access_blocks#reject"
+        get "activity", to: "activities#index"
+      end
+
       namespace :admin do
         resources :credit_applications, only: [ :index, :show ] do
           member do

@@ -3,7 +3,7 @@ module Credit
   # help an admin choose limits. It never decides anything by itself.
   # Change VERSION with the formula: decisions keep the version they used.
   class ScoreAccount
-    VERSION = 1
+    VERSION = 2
     MONTHS = 24
     MIN_HISTORY_MONTHS = 6
     # Average monthly income (cents) → points out of 25.
@@ -49,11 +49,14 @@ module Credit
     end
 
     # { "2026-01" => { income:, spending: } }. Money returned by someone this
-    # account also pays is not income: it could go round and round.
+    # account also pays is not income: it could go round and round. Neither is
+    # money Kinko lent.
     def monthly_flows
       rows = @account.ledger_entries.where(created_at: @start.beginning_of_day..)
                      .joins("LEFT JOIN ledger_entries other ON other.transaction_id = ledger_entries.transaction_id " \
                             "AND other.account_id <> ledger_entries.account_id")
+                     .joins("LEFT JOIN accounts other_account ON other_account.id = other.account_id")
+                     .where("ledger_entries.entry_type = 'debit' OR other_account.kind IS DISTINCT FROM 'loan'")
                      .group("to_char(ledger_entries.created_at, 'YYYY-MM')", "other.account_id", "ledger_entries.entry_type")
                      .sum("ledger_entries.amount_cents").sort_by { |(month, *), _| month }
       sent = Hash.new(0)
@@ -80,7 +83,10 @@ module Credit
 
     def debt_penalties
       late = @account.credit_card ? CreditCardInvoiceLine.where(kind: "late_fee", credit_card_invoice: @account.credit_card.invoices).count : 0
-      { overdue_invoices: [ late * 10, 30 ].min, negative_balance: @account.balance_cents.negative? ? 10 : 0,
+      late_loans = LoanInstallment.joins(:loan).where(loans: { checking_account_id: @account.id })
+                                  .where("due_on < COALESCE(loan_installments.paid_at::date, ?)", @today).count
+      { overdue_invoices: [ late * 10, 30 ].min, late_loan_installments: [ late_loans * 10, 30 ].min,
+        negative_balance: @account.balance_cents.negative? ? 10 : 0,
         blocked: @account.blocked? ? 20 : 0 }
     end
 

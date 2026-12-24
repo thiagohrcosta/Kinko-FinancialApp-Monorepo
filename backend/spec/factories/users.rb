@@ -14,6 +14,9 @@ FactoryBot.define do
     address_state { "SP" }
     address_zip_code { "01000-000" }
 
+    trait(:account_manager) { role { "account_manager" } }
+    trait(:general_manager) { role { "general_manager" } }
+
     trait :business do
       user_type { "business" }
       business_name { "Acme Motors" }

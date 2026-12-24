@@ -3,12 +3,14 @@
 #                overdraft_limit_cents (0 unless an admin approved a limit).
 # - credit_card: the ledger side of a CreditCard. Its balance is minus what the
 #                customer owes on the card.
+# - loan:        the ledger side of a Loan. Its balance is minus the principal
+#                the customer still owes.
 # - system:      money from outside Kinko (card deposits).
 # - revenue:     what Kinko earns (card fees, interest, late fees).
 #
 # Limits are configuration. Balances are never stored: see AccountRepository.
 class Account < ApplicationRecord
-  KINDS = %w[checking credit_card system revenue].freeze
+  KINDS = %w[checking credit_card loan system revenue].freeze
   STATUSES = %w[active blocked].freeze
   # Blocked by unpaid debt: released automatically once everything is paid.
   # Any other reason was set by a person and only a person removes it.
@@ -19,6 +21,7 @@ class Account < ApplicationRecord
   belongs_to :user
   has_many :ledger_entries, dependent: :restrict_with_exception
   has_one :credit_card, foreign_key: :checking_account_id, dependent: :restrict_with_exception, inverse_of: :checking_account
+  has_many :loans, foreign_key: :checking_account_id, dependent: :restrict_with_exception, inverse_of: :checking_account
 
   validates :uuid, presence: true, uniqueness: true
   validates :status, presence: true, inclusion: { in: STATUSES }
