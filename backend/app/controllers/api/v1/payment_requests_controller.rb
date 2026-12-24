@@ -11,7 +11,7 @@ module Api
       def show
         request_record = find_by_code
         payer_account = current_user.primary_account
-        balance = AccountRepository.load(payer_account.uuid).balance
+        payer = AccountRepository.load(payer_account.uuid)
 
         render json: {
           code: request_record.code,
@@ -23,10 +23,16 @@ module Api
           expires_at: request_record.expires_at.iso8601,
           paid_at: request_record.paid_at&.iso8601,
           merchant: request_record.merchant_summary,
+          card_accepted: request_record.max_installments.positive?,
+          credit_terms: Credit::Terms.as_json,
           payer: {
             account_uuid: payer_account.uuid,
-            balance_cents: balance,
-            sufficient_funds: balance >= request_record.amount_cents,
+            balance_cents: payer.balance,
+            available_cents: [ payer.available, 0 ].max,
+            sufficient_funds: payer.available >= request_record.amount_cents,
+            account_blocked: payer.blocked?,
+            # How much of this payment the overdraft would cover.
+            overdraft_used_cents: (request_record.amount_cents - [ payer.balance, 0 ].max).clamp(0..),
             is_merchant: request_record.merchant_account_id == payer_account.id,
             already_paid_by_you: request_record.paid? && request_record.payer_account_id == payer_account.id
           }

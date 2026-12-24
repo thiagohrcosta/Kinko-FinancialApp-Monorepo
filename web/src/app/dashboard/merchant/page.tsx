@@ -28,6 +28,12 @@ function ChargeRow({ charge, mode }: { charge: Charge; mode: Mode }) {
           {formatDate(charge.created_at)} · {formatTime(charge.created_at)}
           {charge.external_reference && <> · ref {charge.external_reference}</>}
           {charge.payer && <> · paid by {charge.payer.name}</>}
+          {charge.payment_method === "credit_card" && (
+            <>
+              {" "}
+              · Kinko credit card {charge.installments}x, fee {formatCurrency(charge.fee_cents / 100, charge.currency)}
+            </>
+          )}
           {charge.amount_refunded_cents > 0 && (
             <> · refunded {formatCurrency(charge.amount_refunded_cents / 100, charge.currency)}</>
           )}

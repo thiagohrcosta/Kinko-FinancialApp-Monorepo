@@ -26,7 +26,8 @@ module Api
         end
 
         # POST /api/v1/merchant/payment_requests
-        #   { amount_cents, description, external_reference?, expires_in?, metadata?, success_url?, cancel_url? }
+        #   { amount_cents, description, external_reference?, expires_in?, metadata?, success_url?, cancel_url?,
+        #     max_installments?, interest_free_installments? }
         #   Header Idempotency-Key (recommended): a retry returns the original charge.
         def create
           result = Payments::CreatePaymentRequest.new.call(
@@ -38,6 +39,8 @@ module Api
             metadata: metadata_param,
             success_url: params[:success_url],
             cancel_url: params[:cancel_url],
+            max_installments: params[:max_installments],
+            interest_free_installments: params[:interest_free_installments],
             livemode: livemode,
             idempotency_key: request.headers["Idempotency-Key"].presence,
             api_key: current_api_key
@@ -52,7 +55,8 @@ module Api
 
         # POST /api/v1/merchant/payment_requests/:id/simulate_payment  (test mode only)
         def simulate_payment
-          render json: Payments::SimulatePayment.new.call(payment_request: find_request).as_merchant_json
+          render json: Payments::SimulatePayment.new.call(payment_request: find_request,
+                                                                  installments: params[:installments]).as_merchant_json
         end
 
         private

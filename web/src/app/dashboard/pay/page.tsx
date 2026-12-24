@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ApiError } from "@/lib/api";
+import { money, overdraftText } from "@/lib/credit-text";
 import { formatCurrency } from "@/lib/format";
 import { getPaymentPreview, type PaymentPreview } from "@/lib/kinko";
 import { formatPaymentCode, normalizePaymentCode } from "@/lib/payment-code";
@@ -61,7 +62,8 @@ function blocker(p: PaymentPreview): string | null {
   if (p.status === "canceled") return "The merchant canceled this charge.";
   if (p.status === "expired") return "This charge has expired. Ask the merchant for a new code.";
   if (p.payer.is_merchant) return "This is your own charge.";
-  if (!p.payer.sufficient_funds) return "You don't have enough balance to pay this charge.";
+  if (p.payer.account_blocked) return "Your account is blocked because of an overdue debt. Pay the debt to use it again.";
+  if (!p.payer.sufficient_funds) return "You don't have enough balance or overdraft limit to pay this charge.";
   return null;
 }
 
@@ -96,7 +98,10 @@ async function Preview({ code }: { code: string }) {
         <Row label="Debited from">
           <span className="font-mono text-xs">{preview.payer.account_uuid}</span>
         </Row>
-        <Row label="Your balance">{formatCurrency(preview.payer.balance_cents / 100, preview.currency)}</Row>
+        <Row label="Your balance">{money(preview.payer.balance_cents, preview.currency)}</Row>
+        {preview.payer.available_cents > Math.max(preview.payer.balance_cents, 0) && (
+          <Row label="Available with overdraft">{money(preview.payer.available_cents, preview.currency)}</Row>
+        )}
         <Row label="Expires">{DATE_TIME.format(new Date(preview.expires_at))} UTC</Row>
         <Row label="Code">
           <span className="font-mono text-xs">{formatPaymentCode(preview.code)}</span>
@@ -107,7 +112,19 @@ async function Preview({ code }: { code: string }) {
           {reason}
         </p>
       )}
+      {!reason && preview.payer.overdraft_used_cents > 0 && (
+        <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <strong>This payment uses {money(preview.payer.overdraft_used_cents, preview.currency)} of your overdraft.</strong>{" "}
+          {overdraftText(preview.credit_terms)}
+        </p>
+      )}
       <PayConfirm code={preview.code} disabled={reason !== null} label={`Pay ${amount}`} />
+      {/* Offered even without enough balance: the card doesn't depend on it. */}
+      {preview.card_accepted && preview.livemode && preview.status === "pending" && !preview.payer.is_merchant && (
+        <Link href={`/pay/${preview.code}`} className="btn-outline w-full">
+          Pay with the Kinko credit card
+        </Link>
+      )}
       <Link href="/dashboard/pay" className="btn-ghost block text-center">
         Use a different code
       </Link>

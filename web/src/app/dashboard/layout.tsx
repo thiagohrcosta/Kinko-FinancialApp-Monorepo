@@ -4,7 +4,8 @@ import { Logo } from "@/components/logo";
 import { LogoutIcon } from "@/components/line-icons";
 import { getSessionUser } from "@/lib/session";
 import { logout } from "@/lib/session-actions";
-import { DashboardNav, DashboardNavCompact } from "./_components/nav";
+import { CardAuthorizationPrompt } from "./_components/card-authorization";
+import { DashboardNav, DashboardNavCompact, NavFallback } from "./_components/nav";
 
 function initials(name: string | undefined) {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
@@ -59,12 +60,12 @@ async function UserMenu() {
 
 async function SideNav() {
   const user = await getSessionUser();
-  return <DashboardNav isBusiness={user?.userType === "business"} />;
+  return <DashboardNav isBusiness={user?.userType === "business"} isAdmin={user?.role === "admin"} />;
 }
 
 async function TopNav() {
   const user = await getSessionUser();
-  return <DashboardNavCompact isBusiness={user?.userType === "business"} />;
+  return <DashboardNavCompact isBusiness={user?.userType === "business"} isAdmin={user?.role === "admin"} />;
 }
 
 export default function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
@@ -76,7 +77,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           <Brand />
         </div>
         <div className="flex-1 overflow-y-auto px-3">
-          <Suspense fallback={<DashboardNav />}>
+          <Suspense fallback={<NavFallback />}>
             <SideNav />
           </Suspense>
         </div>
@@ -106,7 +107,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
             </div>
           </div>
           <div className="px-5 pb-2 lg:hidden">
-            <Suspense fallback={<DashboardNavCompact />}>
+            <Suspense fallback={<NavFallback compact />}>
               <TopNav />
             </Suspense>
           </div>
@@ -114,6 +115,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-5 pb-12 lg:-mt-4 lg:px-8">{children}</main>
       </div>
+      <CardAuthorizationPrompt />
     </div>
   );
 }

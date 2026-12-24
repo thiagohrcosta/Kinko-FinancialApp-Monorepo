@@ -3,17 +3,19 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { formatCurrency } from "@/lib/format";
+import { OverdraftWarning, type OverdraftInfo } from "../_components/overdraft-warning";
 import { transfer, type TransferState } from "./actions";
 
 const initialState: TransferState = { status: "idle" };
 
-export function TransferForm() {
+export function TransferForm({ overdraft }: { overdraft: OverdraftInfo }) {
   // Changing the key remounts the form with a clean state ("New transfer")
   const [round, setRound] = useState(0);
-  return <TransferFormInner key={round} onReset={() => setRound((r) => r + 1)} />;
+  return <TransferFormInner key={round} overdraft={overdraft} onReset={() => setRound((r) => r + 1)} />;
 }
 
-function TransferFormInner({ onReset }: { onReset: () => void }) {
+function TransferFormInner({ overdraft, onReset }: { overdraft: OverdraftInfo; onReset: () => void }) {
+  const [amount, setAmount] = useState("");
   const [state, formAction, pending] = useActionState(transfer, initialState);
 
   if (state.status === "success") {
@@ -69,6 +71,7 @@ function TransferFormInner({ onReset }: { onReset: () => void }) {
             required
             inputMode="decimal"
             defaultValue={v?.amount}
+            onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
             className="field pl-7 text-lg font-bold tabular-nums"
           />
@@ -80,6 +83,8 @@ function TransferFormInner({ onReset }: { onReset: () => void }) {
         </label>
         <input id="description" name="description" maxLength={80} defaultValue={v?.description} placeholder="e.g. Dinner" className="field" />
       </div>
+
+      <OverdraftWarning amount={amount} info={overdraft} />
 
       {state.status === "error" && (
         <p role="alert" className="rounded-xl bg-[#FFF5F5] px-3 py-2 text-sm text-kinko">

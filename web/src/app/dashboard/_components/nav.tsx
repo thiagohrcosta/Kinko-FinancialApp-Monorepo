@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentType } from "react";
 import {
+  CardIcon,
+  ChartIcon,
   CodeIcon,
   DepositIcon,
   HomeIcon,
@@ -21,10 +23,14 @@ const LINKS: NavLink[] = [
   { href: "/dashboard/transfer", label: "Transfer", icon: SwapIcon },
   { href: "/dashboard/pay", label: "Pay", icon: QrIcon },
   { href: "/dashboard/deposit", label: "Deposit", icon: DepositIcon },
+  { href: "/dashboard/card", label: "Card & overdraft", icon: CardIcon },
 ];
+
+const ADMIN_LINKS: NavLink[] = [{ href: "/dashboard/admin", label: "Credit requests", icon: ChartIcon }];
 
 const BUSINESS_LINKS: NavLink[] = [
   { href: "/dashboard/merchant", label: "Charges", icon: StoreIcon },
+  { href: "/dashboard/merchant/card", label: "Card payments", icon: CardIcon },
   { href: "/dashboard/merchant/developers", label: "API & webhooks", icon: CodeIcon },
 ];
 
@@ -57,8 +63,28 @@ function Item({ link, pathname, compact }: { link: NavLink; pathname: string; co
   );
 }
 
+type NavProps = { isBusiness?: boolean; isAdmin?: boolean };
+
+function Heading({ children }: { children: string }) {
+  return <p className="mt-5 mb-1 px-3.5 text-[11px] font-bold tracking-[0.14em] text-subtle uppercase">{children}</p>;
+}
+
+/**
+ * The common links while the session loads. It doesn't read the URL, which is
+ * unknown when a page with a dynamic segment is prerendered.
+ */
+export function NavFallback({ compact = false }: { compact?: boolean }) {
+  return (
+    <nav aria-label="Main" className={compact ? "flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]" : "flex flex-col gap-1"}>
+      {LINKS.map((l) => (
+        <Item key={l.href} link={l} pathname="" compact={compact} />
+      ))}
+    </nav>
+  );
+}
+
 /** Desktop sidebar navigation. */
-export function DashboardNav({ isBusiness = false }: { isBusiness?: boolean }) {
+export function DashboardNav({ isBusiness = false, isAdmin = false }: NavProps) {
   const pathname = usePathname();
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
@@ -67,8 +93,16 @@ export function DashboardNav({ isBusiness = false }: { isBusiness?: boolean }) {
       ))}
       {isBusiness && (
         <>
-          <p className="mt-5 mb-1 px-3.5 text-[11px] font-bold tracking-[0.14em] text-subtle uppercase">Business</p>
+          <Heading>Business</Heading>
           {BUSINESS_LINKS.map((l) => (
+            <Item key={l.href} link={l} pathname={pathname} />
+          ))}
+        </>
+      )}
+      {isAdmin && (
+        <>
+          <Heading>Admin</Heading>
+          {ADMIN_LINKS.map((l) => (
             <Item key={l.href} link={l} pathname={pathname} />
           ))}
         </>
@@ -78,9 +112,9 @@ export function DashboardNav({ isBusiness = false }: { isBusiness?: boolean }) {
 }
 
 /** Mobile: the same links as a horizontal, scrollable pill bar. */
-export function DashboardNavCompact({ isBusiness = false }: { isBusiness?: boolean }) {
+export function DashboardNavCompact({ isBusiness = false, isAdmin = false }: NavProps) {
   const pathname = usePathname();
-  const links = isBusiness ? [...LINKS, ...BUSINESS_LINKS] : LINKS;
+  const links = [...LINKS, ...(isBusiness ? BUSINESS_LINKS : []), ...(isAdmin ? ADMIN_LINKS : [])];
   return (
     <nav aria-label="Main" className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
       {links.map((l) => (

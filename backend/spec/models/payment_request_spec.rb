@@ -40,7 +40,7 @@ RSpec.describe PaymentRequest, type: :model do
     end
 
     it "refuses a paid charge without a payer" do
-      expect { request_record.update_columns(status: "paid", paid_at: Time.current) }
+      expect { request_record.update_columns(status: "paid", payment_method: "balance", paid_at: Time.current) }
         .to raise_error(ActiveRecord::StatementInvalid, /paid_has_payer/)
     end
   end

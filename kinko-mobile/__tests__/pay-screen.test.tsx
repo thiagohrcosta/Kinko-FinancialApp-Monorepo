@@ -58,7 +58,7 @@ it('shows the API error when the code is unknown', async () => {
 
 it.each([
   [{ status: 'expired' as const }, {}, 'This charge has expired. Ask the merchant for a new code.'],
-  [{}, { sufficient_funds: false }, "You don't have enough balance to pay this charge."],
+  [{}, { sufficient_funds: false }, "You don't have enough balance or overdraft limit to pay this charge."],
   [{}, { already_paid_by_you: true }, 'You already paid this charge.'],
 ])('disables payment with a reason (%#)', async (overrides, payer, reason) => {
   mockedPreview.mockResolvedValue(preview(overrides, payer));
@@ -110,4 +110,13 @@ it('goes back to code entry with "Use a different code"', async () => {
   fireEvent.press(screen.getByText('Use a different code'));
 
   await waitFor(() => expect(screen.getByTestId('pay-code-input')).toHaveProp('value', ''));
+});
+
+it('says what the overdraft costs before the payer confirms', async () => {
+  const credit_terms = { monthly_rate_bps: 100, overdraft_free_days: 15, block_after_days: 30 };
+  mockedPreview.mockResolvedValue(preview({ credit_terms }, { overdraft_used_cents: 100000 }));
+  render(<PayScreen />);
+  enterCode(CODE);
+
+  expect(await screen.findByTestId('pay-overdraft')).toHaveTextContent(/uses \$1000\.00 of your overdraft.*From day 16 it costs 1% a month/);
 });

@@ -6,6 +6,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOp
 import {
   getPaymentPreview,
   payPaymentRequest,
+  overdraftNotice,
   paymentBlocker,
   type PaymentPreview,
   type PaymentResult,
@@ -107,6 +108,7 @@ export default function PayScreen() {
   } else if (step.kind === 'preview') {
     const { preview } = step;
     const blocker = paymentBlocker(preview);
+    const overdraft = blocker ? null : overdraftNotice(preview);
     const amount = money(preview.amount_cents, preview.currency);
     content = (
       <View style={styles.card} testID="pay-preview">
@@ -127,6 +129,11 @@ export default function PayScreen() {
         {blocker ? (
           <Text style={styles.notice} testID="pay-blocker">
             {blocker}
+          </Text>
+        ) : null}
+        {overdraft ? (
+          <Text style={styles.notice} testID="pay-overdraft">
+            {overdraft}
           </Text>
         ) : null}
         {error ? (

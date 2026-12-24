@@ -43,7 +43,37 @@ Rails.application.routes.draw do
 
       # Hosted checkout page data (public, by payment code).
       resources :checkout, only: [ :show ], param: :code, controller: "checkout" do
-        member { post :simulate }
+        member do
+          post :simulate
+          # Kinko credit card, authorized in the customer's Kinko app.
+          post "card_authorizations", action: :request_card_authorization
+          get "card_authorizations/:id", action: :card_authorization
+          post "card_authorizations/:id/verify", action: :verify_card_authorization
+        end
+      end
+
+      # Customer side of credit: card, overdraft, invoices, authorizations.
+      resource :credit_card, only: [ :show, :update ] do
+        post :application, action: :apply
+        get :invoices
+        get "invoices/:id", action: :invoice
+        post "invoices/:id/pay", action: :pay_invoice
+      end
+      resources :card_authorizations, only: [ :index ] do
+        member do
+          post :approve
+          post :deny
+        end
+      end
+
+      namespace :admin do
+        resources :credit_applications, only: [ :index, :show ] do
+          member do
+            post :approve
+            post :decline
+          end
+        end
+        resources :credit_cards, only: [ :index, :update ]
       end
 
       # Merchant side: Kinko API key (integrations) or business JWT (dashboard).
@@ -57,6 +87,7 @@ Rails.application.routes.draw do
         end
         resources :payouts, only: [ :show, :create ]
         resources :api_keys, only: [ :index, :create, :destroy ]
+        resource :card_settings, only: [ :show, :update ]
         resource :webhook_endpoint, only: [ :show, :update, :destroy ] do
           post :rotate_secret
         end

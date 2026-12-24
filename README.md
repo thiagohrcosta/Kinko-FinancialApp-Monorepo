@@ -157,9 +157,11 @@ Charge lifecycle: `pending` → `paid` | `canceled` | `expired`. A paid charge c
 
 **Clients**
 
+* **Kinko credit card and overdraft:** stores can accept up to 12 installments and receive 95% at once; the customer
+  confirms each purchase in their Kinko app and never types a card number.
 * **Web (Next.js):** hosted checkout (`/pay/<code>`), a Pay page with code and QR support, a merchant area (charges,
   live/test toggle, refunds, API keys, webhook deliveries) and a public **developer portal**.
-* **Mobile (React Native / Expo):** a Pay tab that previews and pays a charge by code; the balance and statement match
+* **Mobile (React Native / Expo):** a Pay tab that previews and pays a charge by code, and card purchase authorization; the balance and statement match
   the web app for the same account, because both read the same ledger API.
 
 ### Documentation for integrators

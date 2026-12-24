@@ -4,7 +4,7 @@ import { Logo } from "@/components/logo";
 
 export const metadata: Metadata = {
   title: "Developers · Kinko",
-  description: "Accept Kinko as a payment method: hosted checkout, API keys, webhooks, refunds and test mode.",
+  description: "Accept Kinko as a payment method: hosted checkout, credit card in installments, API keys, webhooks, refunds and test mode.",
 };
 
 // Public URL of the Rails API, as a merchant's server reaches it (not the compose-internal one).
@@ -16,6 +16,7 @@ const SECTIONS = [
   ["auth", "Authentication"],
   ["charges", "Charges"],
   ["checkout", "Hosted checkout"],
+  ["card", "Credit card & installments"],
   ["webhooks", "Webhooks"],
   ["idempotency", "Idempotency"],
   ["testing", "Test mode"],
@@ -63,6 +64,8 @@ const ERROR_CODES: [string, number, string][] = [
   ["expired / canceled", 422, "The charge can no longer be paid"],
   ["not_cancelable", 422, "Only pending charges can be canceled"],
   ["live_mode_charge", 422, "Only test charges can be simulated"],
+  ["card_not_accepted", 422, "Simulating a card payment on a charge that doesn't accept the card"],
+  ["invalid_installments", 422, "More installments than the charge accepts"],
   ["not_refundable", 422, "Only paid charges can be refunded"],
   ["refund_exceeds_amount", 422, "More than what is left to refund"],
   ["insufficient_funds_for_refund", 422, "Your Kinko balance is too low for the refund"],
@@ -210,6 +213,8 @@ Kinko       ── redirect customer to success_url?payment_request=<id> ──�
                   <tr><td className="py-2 pr-4"><C>external_reference</C></td><td>Your order id (up to 100 chars)</td></tr>
                   <tr><td className="py-2 pr-4"><C>success_url</C> / <C>cancel_url</C></td><td>Hosted checkout redirects (https; http allowed in development)</td></tr>
                   <tr><td className="py-2 pr-4"><C>expires_in</C></td><td>Seconds, default 86400, clamped to 5 min … 30 days</td></tr>
+                  <tr><td className="py-2 pr-4"><C>max_installments</C></td><td>0 to 12: accepts the <a href="#card" className="font-semibold text-kinko-link hover:underline">Kinko credit card</a>. Default: your dashboard setting</td></tr>
+                  <tr><td className="py-2 pr-4"><C>interest_free_installments</C></td><td><C>true</C> or <C>false</C>. Default: your dashboard setting</td></tr>
                   <tr><td className="py-2 pr-4"><C>metadata</C></td><td>Up to 20 string key/values, returned as-is</td></tr>
                 </tbody>
               </table>
@@ -228,7 +233,8 @@ curl -X POST ${API}/api/v1/merchant/payment_requests/$ID/cancel -H "Authorizatio
           <Section id="checkout" title="Hosted checkout">
             <p>
               Every charge has a <C>checkout_url</C>. The page shows your business name, the amount and the description,
-              asks the customer to log in to Kinko, and lets them pay from their balance. Then Kinko sends them to{" "}
+              lets the customer log in and pay from their Kinko account, scan a QR code with the Kinko app, or use the Kinko
+              credit card if you accept it. Then Kinko sends them to{" "}
               <C>success_url?payment_request=&lt;id&gt;</C>. If they give up, the &ldquo;Cancel&rdquo; link sends them to{" "}
               <C>cancel_url?payment_request=&lt;id&gt;</C> (the charge stays pending until it expires or you cancel it).
             </p>
@@ -256,6 +262,80 @@ app.post("/checkout", async (req, res) => {
   res.redirect(303, charge.checkout_url);
 });
 `}</Code>
+          </Section>
+
+          <Section id="card" title="Kinko credit card, in installments">
+            <p>
+              The same charge can also be paid with the customer&apos;s Kinko credit card, in up to 12 installments.{" "}
+              <strong>You receive 95% of the price at once</strong>, whatever the number of installments; the other 5% is the card fee
+              (<C>fee_cents</C>). Kinko collects the invoices and takes the risk. Payments from a Kinko account have no fee.
+            </p>
+            <p>
+              Turn it on for every charge in <strong>Merchant → Card payments</strong>, or per charge with{" "}
+              <C>max_installments</C>: <C>0</C> doesn&apos;t accept the card, <C>1</C> accepts one payment, <C>2</C> to <C>12</C> accept
+              installments. You also decide who pays for the time: with <C>interest_free_installments: true</C> the customer pays only the
+              price; with <C>false</C> they pay 1% a month on top, to Kinko, and you still receive the same.
+            </p>
+            <Code title="Accept up to 12 interest-free installments">{`
+curl -X POST ${API}/api/v1/merchant/payment_requests \\
+  -H "Authorization: Bearer $KINKO_SECRET_KEY" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: order-1002" \\
+  -d '{
+    "amount_cents": 120000,
+    "description": "Order #1002",
+    "max_installments": 12,
+    "interest_free_installments": true,
+    "success_url": "https://shop.example/orders/1002/thanks",
+    "cancel_url": "https://shop.example/cart"
+  }'
+`}</Code>
+            <p>
+              Nobody types a card number, so there is nothing for your store to protect or leak. You only send the customer to{" "}
+              <C>checkout_url</C>; everything below happens between the customer and Kinko, as in 3-D Secure:
+            </p>
+            <Code>{`
+1. Your store   ── opens checkout_url (same tab or a new one) ──▶ Kinko's secure page
+2. Customer     ── chooses "Kinko credit card", types their ACCOUNT number, picks 1x to 12x
+3. Kinko app    ── shows a 6-digit code: works once, for 1 minute ──▶ customer types it on the page
+4. Kinko app    ── "Payment requested by <your store>: total, 12 x $100.00, without interest. Authorize?" ──▶ Yes / No
+5. Kinko        ── POST payment_request.paid (signed) ──▶ your webhook URL → fulfill the order
+6. Kinko's page ── returns the customer to success_url?payment_request=<id>
+`}</Code>
+            <Code title="Open the checkout in a new tab">{`
+<a href="https://kinko.example/pay/KNK1…" target="_blank" rel="noopener">Pay with Kinko</a>
+`}</Code>
+            <p>
+              Don&apos;t put <C>checkout_url</C> in an iframe: customers must be able to check that they are on Kinko&apos;s address.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-xs text-muted uppercase">
+                  <tr>
+                    <th className="py-2 pr-4">If</th>
+                    <th className="py-2">Then</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/5">
+                  <tr><td className="py-2 pr-4">The customer has no Kinko card</td><td>The page says so and offers their Kinko account: balance, QR code or payment code</td></tr>
+                  <tr><td className="py-2 pr-4">They answer No, or the code expires</td><td>The charge stays <C>pending</C>; they can try again until <C>expires_at</C></td></tr>
+                  <tr><td className="py-2 pr-4">Not enough limit, or card blocked</td><td>Refused by Kinko; the charge stays <C>pending</C> and you are not told why</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>The paid charge, in the webhook and in the API, says how it was paid and nothing about the card:</p>
+            <Code title="payment_request.paid → data">{`
+{
+  "status": "paid", "amount_cents": 120000, "fee_cents": 6000,
+  "payment_method": "credit_card", "installments": 12,
+  "max_installments": 12, "interest_free_installments": true
+}
+`}</Code>
+            <p>
+              <strong>Refunds</strong> use the same call and go back to the customer&apos;s card. You return the price you refund; the 5%
+              fee is not returned. To test, choose the card and the installments on the checkout page of a test charge, or send{" "}
+              <C>{`{ "installments": 12 }`}</C> to <C>simulate_payment</C>.
+            </p>
           </Section>
 
           <Section id="webhooks" title="Webhooks">
@@ -382,6 +462,11 @@ curl -X POST ${API}/api/v1/merchant/payment_requests/$ID/refunds \\
 
           <Section id="changelog" title="Changelog (/v1)">
             <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <strong>2026-12-24:</strong> Kinko credit card with up to 12 installments: <C>max_installments</C> and{" "}
+                <C>interest_free_installments</C> on charges, <C>payment_method</C> and <C>installments</C> on paid charges,{" "}
+                <C>fee_cents</C> on card sales. Charges don&apos;t accept the card until you turn it on.
+              </li>
               <li>
                 <strong>2026-12-16:</strong> hosted checkout (<C>checkout_url</C>, <C>success_url</C>, <C>cancel_url</C>), test
                 mode keys and <C>simulate_payment</C>, refunds and <C>payment_request.refunded</C>, machine-readable error codes
