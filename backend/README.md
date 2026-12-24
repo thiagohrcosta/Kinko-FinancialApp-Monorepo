@@ -32,6 +32,14 @@ The interactive API reference is served at `http://localhost:3000/api-docs`
 and `/api-docs/openapi.json`); `spec/requests/api_docs_spec.rb` keeps it in step with the
 routes, the error codes and the real responses.
 
+## Credit card and overdraft
+
+Limits, invoices, interest and blocks are described in [docs/payment-gateway.md](docs/payment-gateway.md).
+
+- `bin/rails "admin:promote[email]"` makes a user an admin, who can decide credit requests.
+- `bin/rails credit:daily` runs the credit calendar now (closes invoices, automatic debit, interest, blocks). Production
+  schedules it every hour; development doesn't.
+
 ## Environment variables
 
 Set in `backend/.env` (loaded by `docker-compose.yml`).

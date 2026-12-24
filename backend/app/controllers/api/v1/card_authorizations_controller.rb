@@ -10,7 +10,7 @@ module Api
       def index
         card = current_user.credit_card
         live = card ? card.authorizations.live.includes(payment_request: { merchant_account: :user }).order(id: :desc) : []
-        render json: { data: live.map { |a| authorization_json(a) } }
+        render json: { has_card: card.present?, data: live.map { |a| authorization_json(a) } }
       end
 
       def approve

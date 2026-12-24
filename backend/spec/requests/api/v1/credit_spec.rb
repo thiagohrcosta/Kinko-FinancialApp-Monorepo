@@ -18,6 +18,7 @@ RSpec.describe "Credit card API", type: :request do
 
   def app_authorizations(user = customer)
     get "/api/v1/card_authorizations", headers: jwt_headers(user)
+    expect(json["has_card"]).to be(user.credit_card.present?)
     json["data"]
   end
 

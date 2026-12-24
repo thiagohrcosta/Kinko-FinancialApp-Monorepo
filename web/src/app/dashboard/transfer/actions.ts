@@ -15,7 +15,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Backend error → message shown to the user
 const ERRORS: Record<string, string> = {
-  "Insufficient funds": "Insufficient funds for this transfer.",
+  "Insufficient funds": "You don't have enough balance or overdraft limit for this transfer.",
+  "Your account is blocked until its debt is paid": "Your account is blocked because of an overdue debt. Pay the debt to use it again.",
   "Cannot transfer to the same account": "You can't transfer to your own account.",
   "Invalid amount": "Invalid amount.",
   "Account not found": "Destination account not found.",

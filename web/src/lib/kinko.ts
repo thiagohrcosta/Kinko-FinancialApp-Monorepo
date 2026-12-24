@@ -1,9 +1,10 @@
 import "server-only";
 import { authFetch, publicFetch } from "./api";
+import type { CreditTerms, InstallmentPlan } from "./credit-text";
 
 export type LoginResponse = {
   token: string;
-  user: { id: number; email: string; full_name: string; user_type: "individual" | "business" };
+  user: { id: number; email: string; full_name: string; user_type: "individual" | "business"; role: "customer" | "admin" };
 };
 
 export type Balance = {
@@ -12,6 +13,13 @@ export type Balance = {
   income: number;
   expenses: number;
   period: string;
+  status: "active" | "blocked";
+  /** Negative while the overdraft is in use. */
+  balance_cents: number;
+  overdraft_limit_cents: number;
+  overdraft_used_cents: number;
+  /** Balance plus what is left of the overdraft; 0 while the account is blocked. */
+  available_cents: number;
 };
 
 export type Transaction = {
@@ -113,9 +121,17 @@ export type PaymentPreview = {
   expires_at: string;
   paid_at: string | null;
   merchant: MerchantSummary;
+  /** The hosted checkout also offers the Kinko credit card. */
+  card_accepted: boolean;
+  credit_terms: CreditTerms;
   payer: {
     account_uuid: string;
     balance_cents: number;
+    /** Balance plus overdraft. */
+    available_cents: number;
+    account_blocked: boolean;
+    /** How much of the overdraft this payment would use (0: none). */
+    overdraft_used_cents: number;
     sufficient_funds: boolean;
     is_merchant: boolean;
     already_paid_by_you: boolean;
@@ -143,6 +159,8 @@ export function payPaymentRequest(code: string) {
 
 // ---- Payment gateway: hosted checkout (public) -------------------------------
 
+export type PaymentMethod = "balance" | "credit_card";
+
 export type Checkout = {
   object: "checkout";
   code: string;
@@ -153,6 +171,10 @@ export type Checkout = {
   description: string;
   expires_at: string;
   paid_at: string | null;
+  payment_method: PaymentMethod | null;
+  installments: number | null;
+  /** Empty when the store doesn't accept the Kinko credit card. */
+  card_options: InstallmentPlan[];
   merchant: { name: string; sector: string | null };
   success_redirect_url: string | null;
   cancel_redirect_url: string | null;
@@ -164,8 +186,11 @@ export function getCheckout(code: string) {
 }
 
 /** Test mode charges only: pays them without a Kinko account. */
-export function simulateCheckout(code: string) {
-  return publicFetch<Checkout>(`/api/v1/checkout/${encodeURIComponent(code)}/simulate`, { method: "POST" });
+export function simulateCheckout(code: string, installments?: number) {
+  return publicFetch<Checkout>(`/api/v1/checkout/${encodeURIComponent(code)}/simulate`, {
+    method: "POST",
+    body: JSON.stringify(installments ? { installments } : {}),
+  });
 }
 
 // ---- Payment gateway: merchant side ----------------------------------------
@@ -209,6 +234,10 @@ export type Charge = {
   expires_at: string;
   paid_at: string | null;
   canceled_at: string | null;
+  max_installments: number;
+  interest_free_installments: boolean;
+  payment_method: PaymentMethod | null;
+  installments: number | null;
   payer: { account_uuid: string; name: string } | null;
   refunds: Refund[];
   created_at: string;
@@ -255,7 +284,15 @@ export function listCharges(mode: Mode = "live", status?: PaymentRequestStatus) 
 }
 
 export function createCharge(
-  input: { amount_cents: number; description: string; external_reference?: string; expires_in?: number },
+  input: {
+    amount_cents: number;
+    description: string;
+    external_reference?: string;
+    expires_in?: number;
+    /** Omitted: the store's card settings. */
+    max_installments?: number;
+    interest_free_installments?: boolean;
+  },
   mode: Mode = "live",
 ) {
   return authFetch<Charge>(withMode("/api/v1/merchant/payment_requests", mode), {
@@ -289,6 +326,16 @@ export function redeliverWebhook(deliveryId: string) {
   return authFetch<WebhookDeliveryRow>(`/api/v1/merchant/webhook_deliveries/${encodeURIComponent(deliveryId)}/redeliver`, {
     method: "POST",
   });
+}
+
+export type CardSettings = { max_installments: number; interest_free_installments: boolean; fee_bps: number };
+
+export function getCardSettings() {
+  return authFetch<CardSettings>("/api/v1/merchant/card_settings");
+}
+
+export function saveCardSettings(input: { max_installments: number; interest_free_installments: boolean }) {
+  return authFetch<CardSettings>("/api/v1/merchant/card_settings", { method: "PATCH", body: JSON.stringify(input) });
 }
 
 export function listApiKeys() {

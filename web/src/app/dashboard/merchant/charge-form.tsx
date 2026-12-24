@@ -3,8 +3,10 @@
 import { useActionState, useState } from "react";
 import { formatCurrency } from "@/lib/format";
 import type { Mode } from "@/lib/kinko";
+import { keepFields } from "@/lib/keep-fields";
 import { formatPaymentCode } from "@/lib/payment-code";
 import { createChargeAction, type CreateChargeState } from "./actions";
+import { CARD_CHOICES } from "./card-choices";
 
 const initialState: CreateChargeState = { status: "idle" };
 
@@ -60,7 +62,7 @@ function ChargeFormInner({ mode, onReset }: { mode: Mode; onReset: () => void })
 
   const v = state.status === "error" ? state.values : undefined;
   return (
-    <form action={formAction} className="card space-y-4 p-5">
+    <form onSubmit={keepFields(formAction)} className="card space-y-4 p-5">
       <input type="hidden" name="mode" value={mode} />
       <h2 className="font-bold">New {mode === "test" ? "test " : ""}charge</h2>
       <div>
@@ -91,6 +93,31 @@ function ChargeFormInner({ mode, onReset }: { mode: Mode; onReset: () => void })
             <option value="3600">1 hour</option>
             <option value="86400">24 hours</option>
             <option value="604800">7 days</option>
+          </select>
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="card" className="field-label">
+            Kinko credit card
+          </label>
+          <select id="card" name="card" defaultValue={v?.card ?? ""} className="field">
+            <option value="">My default</option>
+            {CARD_CHOICES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="interest_free" className="field-label">
+            Installments
+          </label>
+          <select id="interest_free" name="interest_free" defaultValue={v?.interestFree ?? ""} className="field">
+            <option value="">My default</option>
+            <option value="true">Interest-free</option>
+            <option value="false">With interest (1% a month)</option>
           </select>
         </div>
       </div>
