@@ -31,6 +31,9 @@ The app talks to the same API as the web app (`EXPO_PUBLIC_API_URL`, default `ht
 account shows the same balance, statement and payments on both. Start the backend with `docker compose up` from the
 monorepo root.
 
+While the app is open, a purchase with the Kinko credit card shows its single-use code and then asks to authorize it
+(`components/card-authorization-prompt.tsx`). Requesting the card and paying invoices are only on the web for now.
+
 * Android emulator: `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000`. Physical device: your machine's LAN IP, or
   `adb reverse tcp:3000 tcp:3000` and `localhost`.
 * In a browser (`npx expo start --web`, http://localhost:8081): the backend allows this origin in development
