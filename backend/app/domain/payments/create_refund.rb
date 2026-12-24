@@ -6,7 +6,8 @@ module Payments
   # the payer credited, under the same locks as a payment (charge row first,
   # then both accounts in id order), with the refund's public_id as the
   # transaction id. A merchant without enough balance gets
-  # insufficient_funds_for_refund and nothing changes. Test charges never
+  # insufficient_funds_for_refund and nothing changes. A charge paid with the
+  # Kinko card is refunded to the card (Credit::RefundPurchase). Test charges never
   # touch the ledger.
   class CreateRefund
     Result = Struct.new(:refund, :created, keyword_init: true)
@@ -35,7 +36,7 @@ module Payments
         refund = payment_request.refunds.create!(amount_cents: amount, reason: reason, livemode: payment_request.livemode,
                                                  idempotency_key: idempotency_key.presence,
                                                  request_fingerprint: fingerprint)
-        move_money(payment_request, refund) if payment_request.livemode
+        return_money(payment_request, refund) if payment_request.livemode
         payment_request.update!(amount_refunded_cents: payment_request.amount_refunded_cents + amount)
         payment_request.notify_merchant("payment_request.refunded")
 
@@ -43,6 +44,8 @@ module Payments
       end
     rescue Accounts::InsufficientFunds
       raise RefundInsufficientFunds
+    rescue Accounts::AccountBlocked
+      raise AccountBlocked
     end
 
     private
@@ -54,6 +57,14 @@ module Payments
       raise InvalidParams.new("amount_cents must be a positive integer", param: "amount_cents") unless amount&.positive?
 
       amount
+    end
+
+    def return_money(payment_request, refund)
+      if payment_request.payment_method == "credit_card"
+        Credit::RefundPurchase.new(account_repository: @account_repository).call(payment_request: payment_request, refund: refund)
+      else
+        move_money(payment_request, refund)
+      end
     end
 
     def move_money(payment_request, refund)

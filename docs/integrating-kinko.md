@@ -114,9 +114,72 @@ redirect_to charge["checkout_url"], allow_other_host: true, status: :see_other
 | `success_url` / `cancel_url` | no | Hosted checkout redirects; Kinko appends `?payment_request=<id>` |
 | `expires_in` | no | Seconds, default 86400, clamped to 5 min … 30 days |
 | `metadata` | no | Up to 20 string key/values |
+| `max_installments` | no | 0 to 12. Accepts the Kinko credit card (see 3.1.1). Default: your dashboard setting |
+| `interest_free_installments` | no | `true` or `false`. Default: your dashboard setting |
 
 Instead of redirecting you can show the payment `code` (or the QR code at `GET /api/v1/payment_requests/:code/qr`):
 the customer pastes it under **Pay** in the Kinko web or mobile app. The webhook is the same.
+
+### 3.1.1 Accept the Kinko credit card, in installments
+
+The same charge can also be paid with the customer's **Kinko credit card**. You are paid at once, whatever the number of
+installments; Kinko collects the invoices and takes the risk.
+
+**Turn it on** in one of two ways:
+
+* for every charge, without touching your code: **Merchant → Card payments** in the dashboard;
+* per charge: send `max_installments` (and, if you want, `interest_free_installments`).
+
+```js
+body: JSON.stringify({
+  amount_cents: 120000,
+  description: "Order #1001",
+  max_installments: 12,             // 0: no card · 1: card, one payment · 2 to 12: installments
+  interest_free_installments: true, // false: the customer pays 1% a month on top, to Kinko
+  success_url: "https://shop.example/orders/1001/thanks",
+  cancel_url: "https://shop.example/cart",
+}),
+```
+
+**What you receive:** 95% of the price, right away. The other 5% is the card fee, in `fee_cents`. On $1,200.00 in 12
+installments you get $1,140.00 now. Payments from a Kinko account keep costing you nothing.
+
+**What the customer does.** Nobody types a card number, so there is nothing for your store to protect or leak. You only
+send the customer to `checkout_url`:
+
+```
+Your store     ── opens checkout_url (same tab or a new one) ─▶ Kinko's secure page
+Customer       ── chooses "Kinko credit card", types their ACCOUNT number, picks 1x to 12x
+Kinko app      ── shows a 6-digit code (works once, for 1 minute) ─▶ customer types it on the page
+Kinko app      ── "Payment requested by <your store>. Total. 12 x $100.00, interest-free. Authorize?" ─▶ Yes / No
+Kinko          ── payment_request.paid (signed) ─▶ your webhook
+Kinko's page   ── returns to success_url
+```
+
+| Situation | What happens |
+| --- | --- |
+| The customer has no Kinko card | The page says so and offers payment from their Kinko account (balance, QR code or payment code) |
+| They answer No, or the code expires | The charge stays `pending`; they can try again until `expires_at` |
+| Not enough card limit, or card blocked | Refused in the customer's app; the charge stays `pending` |
+
+To open the checkout in a new tab, link to it and let the webhook update your own page:
+
+```html
+<a href="https://kinko.example/pay/KNK1…" target="_blank" rel="noopener">Pay with Kinko</a>
+```
+
+Don't put `checkout_url` in an iframe: customers must be able to check they are on Kinko's address.
+
+**The paid charge** (webhook and API) tells you how it was paid, and nothing about the card:
+
+```json
+{ "status": "paid", "amount_cents": 120000, "fee_cents": 6000,
+  "payment_method": "credit_card", "installments": 12,
+  "max_installments": 12, "interest_free_installments": true }
+```
+
+**Refunds** use the same call (3.3) and go back to the customer's card: installments not billed yet are reduced first. You
+return the price you refund, and the 5% fee is not returned.
 
 ### 3.2 Receive the webhook
 
@@ -252,7 +315,9 @@ balance, and are only visible to test keys (and to the dashboard's **Test mode**
 
 * open its `checkout_url` and click **Simulate successful payment**: you go through your `success_url` and receive
   the webhook (`"livemode": false`), exactly like a real payment; or
-* `POST /api/v1/merchant/payment_requests/:id/simulate_payment` from a test or CI script.
+* `POST /api/v1/merchant/payment_requests/:id/simulate_payment` from a test or CI script. Add
+  `{ "installments": 12 }` to simulate the Kinko credit card, with its real `fee_cents` (the charge needs
+  `max_installments`). The checkout page of a test charge offers the same choice.
 
 Refunds, payouts, cancellation, expiry and webhooks all work in test mode. Test payouts need an existing destination
 account, don't check your balance and are always `paid`.
@@ -280,6 +345,14 @@ Match on `code`; `message` is for humans and may change. Validation errors (`val
 | `live_mode_charge` | 422 | Only test charges can be simulated |
 | `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund` | 422 | Refund refused |
 | `account_not_found` | 404 | The payout's destination account doesn't exist |
+| `account_blocked` | 422 | Payout or refund refused: your account is blocked until its debt is paid |
+| `card_not_accepted`, `invalid_installments` | 422 | Card simulation: the charge doesn't accept the card, or not that many installments |
+
+The checkout page handles the customer's own card errors (`no_credit_card`, `card_unavailable`, `credit_limit_exceeded`,
+`invalid_authorization_code`, `authorization_expired`, `too_many_attempts`). Your server never receives them.
+
+| code | HTTP | When |
+| --- | --- | --- |
 | `same_account`, `insufficient_funds` | 422 | Payout refused: it goes to your own account, or your balance is too low |
 
 ## 6. Going live checklist
@@ -288,5 +361,6 @@ Match on `code`; `message` is for humans and may change. Validation errors (`val
 - [ ] Webhook URL is public `https`, verifies the signature over the raw body and de-duplicates by event id.
 - [ ] Orders are fulfilled from the webhook or a `GET`, never from the success redirect.
 - [ ] Every create, refund and payout sends an `Idempotency-Key` (your order id).
+- [ ] If you accept the card, your accounting uses `amount_cents - fee_cents` as the amount received.
 - [ ] A periodic job reconciles with `?updated_since=`.
 - [ ] `KINKO_CHECKOUT_BASE_URL` points to the public web URL of Kinko.

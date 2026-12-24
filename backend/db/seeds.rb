@@ -30,9 +30,12 @@ system_user = upsert_user!(
 Account.find_or_create_by!(uuid: ENV.fetch('SYSTEM_ACCOUNT_UUID')) do |account|
   account.user = system_user
   account.status = 'active'
+  account.kind = 'system'
 end
+# What Kinko earns: card fees, interest and late fees.
+Account.find_or_create_by!(kind: 'revenue') { |account| account.user = system_user }
 
-upsert_user!(
+admin = upsert_user!(
   email: 'admin@kinko.com',
   full_name: 'Kinko Admin',
   user_type: 'individual',
@@ -47,6 +50,10 @@ upsert_user!(
   password: seed_password,
   password_confirmation: seed_password
 )
+
+# This password is public (it is in this file), so in production no one is made
+# admin here: use bin/rails "admin:promote[email]".
+admin.update!(role: 'admin') unless Rails.env.production?
 
 upsert_user!(
   email: 'procurement@kinko.com',

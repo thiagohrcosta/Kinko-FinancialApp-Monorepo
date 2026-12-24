@@ -64,6 +64,8 @@ curl -X POST $KINKO/api/v1/merchant/payment_requests \
 | `external_reference` | no | Your own id (up to 100 chars) |
 | `expires_in` | no | Seconds, default 86400 (24 h), clamped to 5 min … 30 days |
 | `metadata` | no | Up to 20 string key/values, returned as-is |
+| `max_installments` | no | 0 to 12, accepts the Kinko credit card. Default: the merchant's setting (0 at first) |
+| `interest_free_installments` | no | Who pays for the installments: `true` nobody, `false` the customer (1% a month) |
 
 Response `201`:
 
@@ -121,6 +123,47 @@ pending ──paid by a Kinko user──▶ paid
 A pending charge past `expires_at` is reported and treated as `expired` right away.
 A background job (`ExpirePaymentRequestsJob`, every 5 minutes) persists the change
 and sends the webhook.
+
+## Kinko credit card
+
+How a store uses it is in the [integration guide](../../docs/integrating-kinko.md#311-accept-the-kinko-credit-card-in-installments).
+This is how it works inside. The numbers live in `Credit::Terms`.
+
+**Authorization** (`CardAuthorization`): no card number exists anywhere. The checkout page asks for an account number
+(`Credit::RequestCardAuthorization`), the customer's app shows a single-use code, the page sends it back
+(`Credit::VerifyAuthorizationCode`), and the owner's session approves (`Credit::DecideAuthorization`), which settles. The
+code is an HMAC of the authorization id, never stored; it lasts 1 minute and allows 5 attempts. An account gets at most
+5 requests in 10 minutes. `POST /payment_requests/:code/pay` never charges a card.
+
+**Ledger.** Each customer's card is an account (`kind: credit_card`) whose balance is minus what they owe.
+
+| Movement | Debit | Credit | `transaction_id` |
+| --- | --- | --- | --- |
+| Sale | card | store | charge id |
+| Card fee, 5% | store | revenue | `fee:<charge id>` |
+| Installment interest | card | revenue | `interest:<charge id>` |
+| Invoice payment | checking | card | new UUID |
+| Refund | store | card | refund id |
+| Late fee, 2% once | card | revenue | `late-fee:<invoice id>` |
+| Overdue interest, daily | card | revenue | `invoice-interest:<invoice id>:<date>` |
+| Overdraft interest, daily | checking | revenue | `overdraft-interest:<account id>:<date>` |
+
+**Invoices** only say when each part of the card debt is due. The sum of what is outstanding on all invoices always equals
+the card's ledger debt (specs check it).
+
+**Calendar** (`CreditDailyJob`, hourly in production, `bin/rails credit:daily` in development; UTC dates):
+
+| When | What |
+| --- | --- |
+| 7 days before the due date | The invoice closes; new purchases go to the next one |
+| Due date | Automatic debit, if on: all or nothing, from the balance plus the overdraft |
+| Day after | Unpaid: 2% late fee, card blocked, 1% a month by the day on the unpaid purchases |
+| Negative balance, days 1 to 15 | Free |
+| From day 16 | 1% a month by the day |
+| 30 days of either debt | Account blocked: it only receives money, and the whole card balance is due |
+
+**Settlement** (`Credit::SettleDebt`) runs in the transaction of any money that enters a checking account: the negative
+balance first, then overdue invoices, and the rest stays. Blocks lift by themselves when the debt is paid.
 
 ## Payouts
 
@@ -251,8 +294,9 @@ Every error has the same shape. Match on `code`; `message` is for humans and may
 | `401` | `authentication_required`, `invalid_api_key`, `invalid_token` |
 | `403` | `business_account_required`, `session_required` |
 | `404` | `resource_missing` (not found, another merchant's, or the other mode's), `account_not_found` |
-| `409` | `idempotency_conflict`, `already_paid` |
-| `422` | `parameter_invalid`, `validation_failed` (with `details`), `invalid_payment_code`, `expired`, `canceled`, `not_cancelable`, `own_payment_request`, `insufficient_funds`, `test_mode_charge`, `live_mode_charge`, `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund`, `same_account` |
+| `409` | `idempotency_conflict`, `already_paid`, `authorization_not_pending` |
+| `429` | `too_many_attempts` |
+| `422` | `account_blocked`, `card_not_accepted`, `invalid_installments`, `no_credit_card`, `card_unavailable`, `credit_limit_exceeded`, `invalid_authorization_code`, `authorization_expired`, `parameter_invalid`, `validation_failed` (with `details`), `invalid_payment_code`, `expired`, `canceled`, `not_cancelable`, `own_payment_request`, `insufficient_funds`, `test_mode_charge`, `live_mode_charge`, `not_refundable`, `refund_exceeds_amount`, `insufficient_funds_for_refund`, `same_account` |
 
 The full list, with descriptions, is the `ErrorCode` schema in [openapi.yaml](openapi.yaml); a
 spec checks it against the codes the code can raise.

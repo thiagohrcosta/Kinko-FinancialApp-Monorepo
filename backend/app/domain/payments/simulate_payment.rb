@@ -4,7 +4,7 @@ module Payments
   # without moving real balance. Never writes ledger entries. Live charges
   # are refused. Simulating a charge that is already paid is a no-op.
   class SimulatePayment
-    def call(payment_request:)
+    def call(payment_request:, installments: nil)
       expired = false
 
       PaymentRequest.transaction do
@@ -20,13 +20,25 @@ module Payments
           next
         end
 
-        payment_request.update!(status: "paid", paid_at: Time.current)
+        payment_request.update!(status: "paid", paid_at: Time.current, **method_attributes(payment_request, installments))
         payment_request.notify_merchant("payment_request.paid")
       end
 
       raise Expired if expired
 
       payment_request
+    end
+
+    private
+
+    # With `installments` it simulates the Kinko credit card, with the same
+    # fee and interest a live payment has.
+    def method_attributes(payment_request, installments)
+      return { payment_method: "balance" } if installments.blank?
+
+      plan = Credit::InstallmentPlan.find!(payment_request, installments)
+      { payment_method: "credit_card", installments: plan.installments, interest_cents: plan.interest_cents,
+        fee_cents: Credit::Terms.share(payment_request.amount_cents, Credit::Terms::MERCHANT_FEE_BPS) }
     end
   end
 end

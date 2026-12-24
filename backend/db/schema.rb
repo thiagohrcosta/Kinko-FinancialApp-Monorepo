@@ -10,18 +10,176 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
   create_table "accounts", force: :cascade do |t|
     t.datetime "created_at", null: false
-    t.string "status"
+    t.string "status", default: "active", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
     t.string "uuid", null: false
+    t.string "kind", default: "checking", null: false
+    t.bigint "overdraft_limit_cents", default: 0, null: false
+    t.datetime "blocked_at"
+    t.string "blocked_reason"
+    t.index ["kind"], name: "index_accounts_single_revenue", unique: true, where: "((kind)::text = 'revenue'::text)"
     t.index ["user_id"], name: "index_accounts_on_user_id"
     t.index ["uuid"], name: "index_accounts_on_uuid", unique: true
+    t.check_constraint "(status::text = 'blocked'::text) = (blocked_at IS NOT NULL AND blocked_reason IS NOT NULL)", name: "accounts_blocked_has_reason"
+    t.check_constraint "kind::text = ANY (ARRAY['checking'::character varying, 'credit_card'::character varying, 'system'::character varying, 'revenue'::character varying]::text[])", name: "accounts_kind_valid"
+    t.check_constraint "overdraft_limit_cents = 0 OR kind::text = 'checking'::text", name: "accounts_overdraft_only_checking"
+    t.check_constraint "overdraft_limit_cents = ANY (ARRAY[0::bigint, 100000::bigint, 200000::bigint, 400000::bigint, 500000::bigint, 1000000::bigint, 2000000::bigint])", name: "accounts_overdraft_limit_valid"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'blocked'::character varying]::text[])", name: "accounts_status_valid"
+  end
+
+  create_table "admin_audit_events", force: :cascade do |t|
+    t.bigint "admin_id", null: false
+    t.string "action", null: false
+    t.string "subject_type", null: false
+    t.bigint "subject_id", null: false
+    t.jsonb "details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["admin_id"], name: "index_admin_audit_events_on_admin_id"
+    t.index ["subject_type", "subject_id"], name: "index_admin_audit_events_on_subject_type_and_subject_id"
+  end
+
+  create_table "card_authorizations", force: :cascade do |t|
+    t.uuid "public_id", default: -> { "gen_random_uuid()" }, null: false
+    t.bigint "payment_request_id", null: false
+    t.bigint "credit_card_id", null: false
+    t.integer "installments", null: false
+    t.string "status", default: "awaiting_code", null: false
+    t.integer "attempts", default: 0, null: false
+    t.string "failure_code"
+    t.datetime "code_expires_at", null: false
+    t.datetime "approval_expires_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["credit_card_id", "created_at"], name: "index_card_authorizations_on_credit_card_id_and_created_at"
+    t.index ["credit_card_id"], name: "index_card_authorizations_on_credit_card_id"
+    t.index ["payment_request_id"], name: "index_card_authorizations_on_payment_request_id"
+    t.index ["public_id"], name: "index_card_authorizations_on_public_id", unique: true
+    t.check_constraint "installments >= 1 AND installments <= 12", name: "card_authorizations_installments_valid"
+    t.check_constraint "status::text = ANY (ARRAY['awaiting_code'::character varying, 'awaiting_approval'::character varying, 'approved'::character varying, 'denied'::character varying, 'expired'::character varying, 'failed'::character varying]::text[])", name: "card_authorizations_status_valid"
+  end
+
+  create_table "credit_applications", force: :cascade do |t|
+    t.uuid "public_id", default: -> { "gen_random_uuid()" }, null: false
+    t.bigint "user_id", null: false
+    t.string "status", default: "pending", null: false
+    t.integer "due_day", null: false
+    t.integer "score"
+    t.jsonb "score_details"
+    t.bigint "card_limit_cents"
+    t.bigint "overdraft_limit_cents"
+    t.string "decision_reason", limit: 500
+    t.bigint "decided_by_id"
+    t.datetime "decided_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["decided_by_id"], name: "index_credit_applications_on_decided_by_id"
+    t.index ["public_id"], name: "index_credit_applications_on_public_id", unique: true
+    t.index ["user_id"], name: "index_credit_applications_on_user_id"
+    t.index ["user_id"], name: "index_credit_applications_one_pending", unique: true, where: "((status)::text = 'pending'::text)"
+    t.check_constraint "(status::text = 'pending'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL)", name: "credit_applications_decided"
+    t.check_constraint "due_day = ANY (ARRAY[5, 10, 15, 20, 25])", name: "credit_applications_due_day_valid"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'approved'::character varying, 'declined'::character varying]::text[])", name: "credit_applications_status_valid"
+  end
+
+  create_table "credit_card_invoice_lines", force: :cascade do |t|
+    t.bigint "credit_card_invoice_id", null: false
+    t.bigint "credit_card_purchase_id"
+    t.string "kind", null: false
+    t.bigint "amount_cents", null: false
+    t.integer "installment_number"
+    t.string "description", null: false
+    t.datetime "created_at", null: false
+    t.index ["credit_card_invoice_id"], name: "index_credit_card_invoice_lines_on_credit_card_invoice_id"
+    t.index ["credit_card_invoice_id"], name: "index_credit_card_invoice_lines_one_late_fee", unique: true, where: "((kind)::text = 'late_fee'::text)"
+    t.index ["credit_card_purchase_id", "installment_number"], name: "index_credit_card_invoice_lines_one_per_installment", unique: true, where: "((kind)::text = 'installment'::text)"
+    t.index ["credit_card_purchase_id"], name: "index_credit_card_invoice_lines_on_credit_card_purchase_id"
+    t.check_constraint "amount_cents > 0", name: "credit_card_invoice_lines_amount_positive"
+    t.check_constraint "kind::text = ANY (ARRAY['installment'::character varying, 'late_fee'::character varying, 'interest'::character varying, 'refund'::character varying, 'carried_out'::character varying, 'carried_in'::character varying]::text[])", name: "credit_card_invoice_lines_kind_valid"
+  end
+
+  create_table "credit_card_invoice_payments", force: :cascade do |t|
+    t.bigint "credit_card_invoice_id", null: false
+    t.bigint "amount_cents", null: false
+    t.string "source", null: false
+    t.string "transaction_id", null: false
+    t.string "idempotency_key"
+    t.datetime "created_at", null: false
+    t.index ["credit_card_invoice_id", "idempotency_key"], name: "index_credit_card_invoice_payments_on_idempotency_key", unique: true, where: "(idempotency_key IS NOT NULL)"
+    t.index ["credit_card_invoice_id"], name: "index_credit_card_invoice_payments_on_credit_card_invoice_id"
+    t.index ["transaction_id"], name: "index_credit_card_invoice_payments_on_transaction_id", unique: true
+    t.check_constraint "amount_cents > 0", name: "credit_card_invoice_payments_amount_positive"
+    t.check_constraint "source::text = ANY (ARRAY['manual'::character varying, 'autopay'::character varying, 'settlement'::character varying]::text[])", name: "credit_card_invoice_payments_source_valid"
+  end
+
+  create_table "credit_card_invoices", force: :cascade do |t|
+    t.uuid "public_id", default: -> { "gen_random_uuid()" }, null: false
+    t.bigint "credit_card_id", null: false
+    t.date "closes_on", null: false
+    t.date "due_on", null: false
+    t.string "status", default: "open", null: false
+    t.datetime "paid_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["credit_card_id", "due_on"], name: "index_credit_card_invoices_on_credit_card_id_and_due_on", unique: true
+    t.index ["credit_card_id"], name: "index_credit_card_invoices_on_credit_card_id"
+    t.index ["public_id"], name: "index_credit_card_invoices_on_public_id", unique: true
+    t.check_constraint "closes_on < due_on", name: "credit_card_invoices_closes_before_due"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'closed'::character varying, 'overdue'::character varying, 'paid'::character varying]::text[])", name: "credit_card_invoices_status_valid"
+  end
+
+  create_table "credit_card_purchases", force: :cascade do |t|
+    t.bigint "credit_card_id", null: false
+    t.bigint "payment_request_id", null: false
+    t.bigint "amount_cents", null: false
+    t.bigint "interest_cents", default: 0, null: false
+    t.integer "installments", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["credit_card_id"], name: "index_credit_card_purchases_on_credit_card_id"
+    t.index ["payment_request_id"], name: "index_credit_card_purchases_on_payment_request_id", unique: true
+    t.check_constraint "amount_cents > 0 AND interest_cents >= 0 AND installments >= 1 AND installments <= 12", name: "credit_card_purchases_valid"
+  end
+
+  create_table "credit_cards", force: :cascade do |t|
+    t.uuid "public_id", default: -> { "gen_random_uuid()" }, null: false
+    t.bigint "checking_account_id", null: false
+    t.bigint "ledger_account_id", null: false
+    t.bigint "limit_cents", null: false
+    t.integer "due_day", null: false
+    t.boolean "autopay", default: false, null: false
+    t.string "status", default: "active", null: false
+    t.string "blocked_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["checking_account_id"], name: "index_credit_cards_on_checking_account_id", unique: true
+    t.index ["ledger_account_id"], name: "index_credit_cards_on_ledger_account_id", unique: true
+    t.index ["public_id"], name: "index_credit_cards_on_public_id", unique: true
+    t.check_constraint "due_day = ANY (ARRAY[5, 10, 15, 20, 25])", name: "credit_cards_due_day_valid"
+    t.check_constraint "limit_cents = ANY (ARRAY[0::bigint, 100000::bigint, 200000::bigint, 400000::bigint, 500000::bigint, 1000000::bigint, 2000000::bigint])", name: "credit_cards_limit_valid"
+    t.check_constraint "status::text = 'active'::text AND blocked_reason IS NULL OR status::text = 'blocked'::text AND blocked_reason IS NOT NULL", name: "credit_cards_status_valid"
+  end
+
+  create_table "credit_interest_accruals", force: :cascade do |t|
+    t.bigint "account_id"
+    t.bigint "credit_card_invoice_id"
+    t.date "accrued_on", null: false
+    t.bigint "base_cents", null: false
+    t.integer "rate_bps", null: false
+    t.bigint "interest_cents", null: false
+    t.bigint "remainder", null: false
+    t.datetime "created_at", null: false
+    t.index ["account_id", "accrued_on"], name: "index_credit_interest_accruals_on_account_id_and_accrued_on", unique: true, where: "(account_id IS NOT NULL)"
+    t.index ["account_id"], name: "index_credit_interest_accruals_on_account_id"
+    t.index ["credit_card_invoice_id", "accrued_on"], name: "index_credit_interest_accruals_on_invoice_and_day", unique: true, where: "(credit_card_invoice_id IS NOT NULL)"
+    t.index ["credit_card_invoice_id"], name: "index_credit_interest_accruals_on_credit_card_invoice_id"
+    t.check_constraint "(account_id IS NULL) <> (credit_card_invoice_id IS NULL)", name: "credit_interest_accruals_one_subject"
   end
 
   create_table "ledger_entries", force: :cascade do |t|
@@ -81,6 +239,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.string "cancel_url", limit: 2000
     t.string "request_fingerprint"
     t.bigint "amount_refunded_cents", default: 0, null: false
+    t.integer "max_installments", default: 0, null: false
+    t.boolean "interest_free_installments", default: true, null: false
+    t.string "payment_method"
+    t.integer "installments"
+    t.bigint "interest_cents", default: 0, null: false
     t.index ["code"], name: "index_payment_requests_on_code", unique: true
     t.index ["merchant_account_id", "livemode", "idempotency_key"], name: "index_payment_requests_on_merchant_mode_and_idempotency_key", unique: true, where: "(idempotency_key IS NOT NULL)"
     t.index ["merchant_account_id"], name: "index_payment_requests_on_merchant_account_id"
@@ -88,10 +251,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.index ["payer_account_id"], name: "index_payment_requests_on_payer_account_id"
     t.index ["public_id"], name: "index_payment_requests_on_public_id", unique: true
     t.index ["status", "expires_at"], name: "index_payment_requests_on_status_and_expires_at"
+    t.check_constraint "(installments IS NOT NULL) = (payment_method IS NOT NULL AND payment_method::text = 'credit_card'::text)", name: "payment_requests_installments_only_card"
+    t.check_constraint "(status::text = 'paid'::text) = (payment_method IS NOT NULL)", name: "payment_requests_paid_has_method"
     t.check_constraint "amount_cents > 0", name: "payment_requests_amount_positive"
     t.check_constraint "amount_refunded_cents = 0 OR status::text = 'paid'::text", name: "payment_requests_refunds_only_when_paid"
     t.check_constraint "amount_refunded_cents >= 0 AND amount_refunded_cents <= amount_cents", name: "payment_requests_amount_refunded_valid"
     t.check_constraint "fee_cents >= 0 AND fee_cents <= amount_cents", name: "payment_requests_fee_valid"
+    t.check_constraint "interest_cents >= 0", name: "payment_requests_interest_valid"
+    t.check_constraint "max_installments >= 0 AND max_installments <= 12", name: "payment_requests_max_installments_valid"
+    t.check_constraint "payment_method::text = ANY (ARRAY['balance'::character varying, 'credit_card'::character varying]::text[])", name: "payment_requests_method_valid"
     t.check_constraint "status::text <> 'paid'::text OR paid_at IS NOT NULL AND (payer_account_id IS NOT NULL OR NOT livemode)", name: "payment_requests_paid_has_payer"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'paid'::character varying::text, 'canceled'::character varying::text, 'expired'::character varying::text])", name: "payment_requests_status_valid"
   end
@@ -335,10 +503,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.string "reset_password_token"
     t.datetime "updated_at", null: false
     t.string "user_type", default: "individual", null: false
+    t.string "role", default: "customer", null: false
+    t.integer "card_max_installments", default: 0, null: false
+    t.boolean "card_interest_free", default: true, null: false
     t.index ["business_sector"], name: "index_users_on_business_sector"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["reset_password_token"], name: "index_users_on_reset_password_token", unique: true
     t.index ["user_type"], name: "index_users_on_user_type"
+    t.check_constraint "card_max_installments >= 0 AND card_max_installments <= 12", name: "users_card_max_installments_valid"
+    t.check_constraint "role::text = ANY (ARRAY['customer'::character varying, 'admin'::character varying]::text[])", name: "users_role_valid"
   end
 
   create_table "webhook_deliveries", force: :cascade do |t|
@@ -379,6 +552,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
   end
 
   add_foreign_key "accounts", "users"
+  add_foreign_key "admin_audit_events", "users", column: "admin_id"
+  add_foreign_key "card_authorizations", "credit_cards"
+  add_foreign_key "card_authorizations", "payment_requests"
+  add_foreign_key "credit_applications", "users"
+  add_foreign_key "credit_applications", "users", column: "decided_by_id"
+  add_foreign_key "credit_card_invoice_lines", "credit_card_invoices"
+  add_foreign_key "credit_card_invoice_lines", "credit_card_purchases"
+  add_foreign_key "credit_card_invoice_payments", "credit_card_invoices"
+  add_foreign_key "credit_card_invoices", "credit_cards"
+  add_foreign_key "credit_card_purchases", "credit_cards"
+  add_foreign_key "credit_card_purchases", "payment_requests"
+  add_foreign_key "credit_cards", "accounts", column: "checking_account_id"
+  add_foreign_key "credit_cards", "accounts", column: "ledger_account_id"
+  add_foreign_key "credit_interest_accruals", "accounts"
+  add_foreign_key "credit_interest_accruals", "credit_card_invoices"
   add_foreign_key "ledger_entries", "accounts"
   add_foreign_key "merchant_api_keys", "users"
   add_foreign_key "payment_requests", "accounts", column: "merchant_account_id"

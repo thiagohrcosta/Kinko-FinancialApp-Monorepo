@@ -3,10 +3,14 @@ require_relative "errors"
 
 module Accounts
   class Account
-    attr_reader :uuid, :currency
+    attr_reader :uuid, :currency, :credit_limit_cents
 
-    def initialize(uuid, persisted_entries = [], currency: Money::DEFAULT_CURRENCY)
+    # credit_limit_cents: how far below zero the owner may go (the overdraft of
+    # a checking account, the limit of a card).
+    def initialize(uuid, persisted_entries = [], currency: Money::DEFAULT_CURRENCY, credit_limit_cents: 0, blocked: false)
       @uuid = uuid
+      @credit_limit_cents = credit_limit_cents
+      @blocked = blocked
       @currency = currency
       @persisted_entries = persisted_entries
       @new_entries = []
@@ -29,12 +33,23 @@ module Accounts
       )
     end
 
-    # allow_negative: only for an account that stands for money outside Kinko
-    # (the system account, see Payments::DepositService). A customer's
-    # account can never go below zero.
-    def debit!(money, transaction_id: nil, description: nil, reference: nil, allow_negative: false)
+    def blocked? = @blocked
+
+    # What the owner can use now. A blocked account loses its credit.
+    def available
+      balance + (blocked? ? 0 : credit_limit_cents)
+    end
+
+    # allow_negative: only for money the owner doesn't decide to spend: the
+    # system account, which stands for money outside Kinko (see
+    # Payments::DepositService), and what Kinko charges (interest and fees).
+    # settles_debt: the one thing a blocked account can still pay.
+    def debit!(money, transaction_id: nil, description: nil, reference: nil, allow_negative: false, settles_debt: false)
       validate_amount!(money)
-      raise InsufficientFunds if !allow_negative && insufficient?(money)
+      unless allow_negative
+        raise AccountBlocked if blocked? && !settles_debt
+        raise InsufficientFunds if insufficient?(money)
+      end
 
       register_entry(
         amount_cents: money.amount_cents,
@@ -68,7 +83,7 @@ module Accounts
     end
 
     def insufficient?(money)
-      balance < money.amount_cents
+      available < money.amount_cents
     end
 
     def register_entry(**attributes)

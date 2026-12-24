@@ -13,6 +13,12 @@ module Accounts
     end
   end
 
+  class AccountBlocked < DomainError
+    def initialize(msg = "This account is blocked until its debt is paid")
+      super
+    end
+  end
+
   class CurrencyMismatch < DomainError
     def initialize(msg = "Currency does not match the account currency")
       super

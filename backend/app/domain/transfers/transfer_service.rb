@@ -8,7 +8,7 @@ module Transfers
       raise ArgumentError if from_uuid == to_uuid
 
       from_user_name = ::Account.includes(:user).find_by!(uuid: from_uuid).user.full_name
-      to_user_name   = ::Account.includes(:user).find_by!(uuid: to_uuid).user.full_name
+      to_user_name   = ::Account.checking.includes(:user).find_by!(uuid: to_uuid).user.full_name
 
       if description == "Transfer"
         from_description = "Transfer to #{to_user_name}"

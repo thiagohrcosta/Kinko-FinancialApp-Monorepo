@@ -7,14 +7,20 @@ class User < ApplicationRecord
   has_many :accounts, dependent: :destroy
   has_many :merchant_api_keys, dependent: :destroy
   has_one :webhook_endpoint, dependent: :destroy
+  has_many :credit_applications, dependent: :restrict_with_exception
 
   USER_TYPES = %w[individual business].freeze
+  # Never accepted from the API: promote with bin/rails "admin:promote[email]".
+  ROLES = %w[customer admin].freeze
 
   validates :email, presence: true, uniqueness: true
   validates :password, presence: true, length: { minimum: 6 }, if: :password_required?
 
   validates :full_name, presence: true
   validates :user_type, presence: true, inclusion: { in: USER_TYPES }
+  validates :role, inclusion: { in: ROLES }
+  # The store's defaults for charges that don't say otherwise (0: no card).
+  validates :card_max_installments, inclusion: { in: 0..12 }
   validates :business_name, presence: true, if: :business?
   validates :business_sector, presence: true, if: :business?
   validates :address_street, presence: true
@@ -32,8 +38,17 @@ class User < ApplicationRecord
     user_type == "business"
   end
 
+  def admin?
+    role == "admin"
+  end
+
+  # The bank account. A credit card's ledger account is never returned here.
   def primary_account
-    accounts.order(:id).first
+    accounts.checking.order(:id).first
+  end
+
+  def credit_card
+    primary_account&.credit_card
   end
 
   def display_name

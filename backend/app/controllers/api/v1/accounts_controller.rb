@@ -29,7 +29,7 @@ module Api
 
       # GET /api/v1/accounts/balance
       def balance
-        account = current_user.accounts.first
+        account = current_user.primary_account
         return render json: { error: "No accounts found for user" }, status: :not_found unless account
 
         period_start = 30.days.ago
@@ -41,8 +41,15 @@ module Api
           "CASE WHEN entry_type = 'credit' THEN amount_cents ELSE -amount_cents END"
         )
 
+        overdraft_limit = account.blocked? ? 0 : account.overdraft_limit_cents
+
         render json: {
           account_uuid: account.uuid,
+          status: account.status,
+          balance_cents: balance,
+          overdraft_limit_cents: account.overdraft_limit_cents,
+          overdraft_used_cents: [ -balance, 0 ].max,
+          available_cents: [ balance + overdraft_limit, 0 ].max,
           balance: (balance / 100.0).to_s,
           income: income / 100.0,
           expenses: expenses / 100.0,
@@ -52,7 +59,7 @@ module Api
 
       # GET /api/v1/accounts/transactions?month=YYYY-MM
       def transactions
-        account = current_user.accounts.first
+        account = current_user.primary_account
         return render json: { error: "No accounts found for user" }, status: :not_found unless account
 
         month_start = parse_month(params[:month])
@@ -87,7 +94,7 @@ module Api
 
       # GET /api/v1/accounts/insights?range=7|14|30
       def insights
-        account = current_user.accounts.first
+        account = current_user.primary_account
         unless account
           render json: { error: "No accounts found for user" }, status: :not_found
           return
