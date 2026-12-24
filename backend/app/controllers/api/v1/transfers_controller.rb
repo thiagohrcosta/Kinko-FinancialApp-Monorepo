@@ -4,7 +4,7 @@ module Api
       include Authenticatable
 
       def create
-        from_uuid = current_user.accounts.first.uuid
+        from_uuid = current_user.primary_account.uuid
         to_uuid = params.require(:destination_account_uuid)
         amount_cents = params.require(:amount_cents).to_i
         description = params[:description] || "Transfer"
@@ -31,6 +31,8 @@ module Api
         render json: { error: "Missing parameter: #{e.param}" }, status: :bad_request
       rescue Accounts::InsufficientFunds
         render json: { error: "Insufficient funds" }, status: :unprocessable_entity
+      rescue Accounts::AccountBlocked
+        render json: { error: "Your account is blocked until its debt is paid" }, status: :unprocessable_entity
       rescue Accounts::InvalidAmount
         render json: { error: "Invalid amount" }, status: :unprocessable_entity
       rescue ActiveRecord::RecordNotFound

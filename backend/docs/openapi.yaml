@@ -19,6 +19,43 @@ info:
       `code`, never on `message`.
     * **Money:** integer amounts in cents (`amount_cents`), in the ledger currency (USD by default).
 
+    ## Two ways to pay, one integration
+
+    On the hosted checkout your customer chooses how to pay. You always receive the same
+    `payment_request.paid` webhook.
+
+    | | Kinko account | Kinko credit card |
+    | --- | --- | --- |
+    | Customer pays from | their account balance (checkout, payment code or QR code) | their Kinko card limit, in up to 12 installments |
+    | You receive | 100% now | **95% now** (5% card fee), whatever the number of installments |
+    | You turn it on with | nothing, it is always available | `max_installments`, or your default in **Merchant → Card payments** |
+
+    ### Kinko credit card, step by step
+
+    **You never see, receive or store card data**: there is no card number to type. Only Kinko knows whether the
+    customer has a card.
+
+    1. Create the charge with `max_installments` (1 to 12) and send the customer to `checkout_url`, in the same tab
+       or a new one. It is Kinko's own page: don't put it in an iframe.
+    2. The customer chooses **Kinko credit card**, types their Kinko **account number** and picks the installments.
+       If that account has no Kinko card, the page says so and offers payment from the account instead.
+    3. Their Kinko app shows a **6-digit code that works once, for 1 minute**. They type it on the page.
+    4. The app then shows your store's name, the total, the number and amount of the installments, and any interest,
+       and asks **"Authorize this purchase with your credit card?"** Yes or no.
+    5. On yes, Kinko pays you, sends `payment_request.paid` and returns the customer to `success_url`. On no, or if
+       it expires, the charge stays `pending` and the customer can try again or pay another way.
+
+    **You decide the installments**, per charge: how many (`max_installments`) and who pays for them
+    (`interest_free_installments`). Interest-free, the installments add up to your price. Otherwise the customer pays
+    1% a month to Kinko and sees the total before authorizing. In both cases you receive the same amount, at once.
+
+    **Fee:** `fee_cents` on the paid charge. On a $1,200.00 sale in 12 installments you receive $1,140.00 right away.
+
+    **Refunds** of a card payment go back to the card and lower the customer's next invoices. You return the price
+    you refund; the 5% fee is not returned.
+
+    **Late payment is not your problem:** you were already paid. Kinko collects the invoices.
+
     ## Try it now
 
     1. Create a business account in the Kinko web app and, under **Merchant → API keys & webhooks**, create a
@@ -80,6 +117,8 @@ paths:
               metadata: { customer_id: c_42 }
               success_url: https://shop.example/orders/1001/thanks
               cancel_url: https://shop.example/cart
+              max_installments: 12
+              interest_free_installments: true
       responses:
         "201":
           description: Created.
@@ -168,9 +207,24 @@ paths:
         Marks a **test mode** charge as paid, as if a customer had paid it, and sends the
         `payment_request.paid` webhook with `livemode: false`. No money moves. Live charges get
         `422 live_mode_charge`. Calling it again on a paid charge returns it unchanged.
+
+        Send `installments` to simulate the **Kinko credit card**: the charge comes back with
+        `payment_method: credit_card`, the installments and the real 5% `fee_cents`.
       parameters:
         - $ref: "#/components/parameters/PaymentRequestId"
         - $ref: "#/components/parameters/DashboardMode"
+      requestBody: &simulate-body
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                installments:
+                  type: integer
+                  minimum: 1
+                  maximum: 12
+                  description: Simulate a card payment in this many installments. Leave out to simulate the account balance.
       responses:
         "200":
           description: The paid test charge.
@@ -390,6 +444,47 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/merchant/card_settings:
+    get:
+      tags: [Dashboard]
+      operationId: getCardSettings
+      summary: Your defaults for the Kinko credit card
+      security: [{ DashboardSession: [] }]
+      responses:
+        "200": &card-settings
+          description: The defaults used by charges that don't send `max_installments` or `interest_free_installments`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CardSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch: &update-card-settings
+      tags: [Dashboard]
+      operationId: updateCardSettings
+      summary: Turn the Kinko credit card on or off
+      description: |
+        Applies to charges created from now on. An existing integration starts accepting the card without any code
+        change: set `max_installments` here.
+      security: [{ DashboardSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [max_installments]
+              properties:
+                max_installments: { type: integer, minimum: 0, maximum: 12, description: 0 turns the card off. }
+                interest_free_installments: { type: boolean }
+      responses:
+        "200": *card-settings
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    put:
+      <<: *update-card-settings
+      operationId: replaceCardSettings
   /api/v1/merchant/webhook_endpoint:
     get:
       tags: [Dashboard]
@@ -548,6 +643,7 @@ paths:
       security: []
       parameters:
         - $ref: "#/components/parameters/PaymentCode"
+      requestBody: *simulate-body
       responses:
         "200":
           description: The paid test checkout.
@@ -556,6 +652,86 @@ paths:
               schema: { $ref: "#/components/schemas/Checkout" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/checkout/{code}/card_authorizations:
+    post:
+      tags: [Checkout]
+      operationId: requestCardAuthorization
+      summary: Start a card payment (Kinko checkout page)
+      description: |
+        Step 2 of the card flow. Used by Kinko's checkout page; **you don't call it**. Creates an authorization and
+        shows a single-use code in the customer's Kinko app. No money moves.
+
+        `422 no_credit_card` means the account has no Kinko card: the page offers payment from the account instead.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_uuid, installments]
+              properties:
+                account_uuid: { type: string, format: uuid, description: The customer's Kinko account number. Never card data. }
+                installments: { type: integer, minimum: 1, maximum: 12 }
+      responses:
+        "201": &card-authorization
+          description: The authorization.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CardAuthorization" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/v1/checkout/{code}/card_authorizations/{id}:
+    get:
+      tags: [Checkout]
+      operationId: getCardAuthorization
+      summary: State of a card payment (Kinko checkout page)
+      description: The checkout page polls it while the customer answers in their Kinko app. **You don't call it**; wait for the webhook.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+        - &card-authorization-id
+          name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": *card-authorization
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/checkout/{code}/card_authorizations/{id}/verify:
+    post:
+      tags: [Checkout]
+      operationId: verifyCardAuthorization
+      summary: Check the code from the customer's app (Kinko checkout page)
+      description: |
+        Step 3 of the card flow. **You don't call it.** The code works once, for 1 minute, with up to 5 attempts.
+        When it is right, the app asks the customer to authorize the purchase.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentCode"
+        - *card-authorization-id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authorization_code]
+              properties:
+                authorization_code: { type: string, pattern: "^[0-9]{6}$" }
+      responses:
+        "200": *card-authorization
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /api/v1/payment_requests/{code}:
     get:
       tags: [Payer]
@@ -743,6 +919,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    TooManyRequests:
+      description: Too many attempts. Wait a few minutes.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Unprocessable:
       description: Invalid input or an operation the charge's state doesn't allow. See `ErrorCode`.
       content:
@@ -786,10 +967,24 @@ components:
           format: uri
           maxLength: 2000
           description: "Hosted checkout: where the customer goes if they give up, with `?payment_request=<id>` appended."
+        max_installments:
+          type: integer
+          minimum: 0
+          maximum: 12
+          description: |
+            Accept the Kinko credit card for this charge, in up to this many installments. `1` is card without
+            installments; `0` doesn't offer the card. Default: your setting in **Merchant → Card payments**, which
+            starts at `0`. Card payments cost 5%.
+        interest_free_installments:
+          type: boolean
+          description: |
+            `true`: the installments add up to `amount_cents`. `false`: the customer pays 1% a month on top, to Kinko.
+            You receive the same either way. Default: your setting, which starts at `true`.
 
     PaymentRequest:
       type: object
-      required: [id, object, livemode, code, status, amount_cents, fee_cents, amount_refunded_cents, refunded, currency,
+      required: [id, object, livemode, code, status, amount_cents, fee_cents, payment_method, installments,
+                 max_installments, interest_free_installments, amount_refunded_cents, refunded, currency,
                  description, external_reference, metadata, checkout_url, success_url, cancel_url, expires_at, paid_at,
                  canceled_at, payer, refunds, created_at, updated_at]
       properties:
@@ -799,7 +994,18 @@ components:
         code: { type: string, description: "Payment code for the customer (group it by 4 when showing it)." }
         status: { $ref: "#/components/schemas/PaymentRequestStatus" }
         amount_cents: { type: integer }
-        fee_cents: { type: integer, description: Kinko fee. Always 0 for now. }
+        fee_cents:
+          type: integer
+          description: |
+            What Kinko kept: 5% of `amount_cents` when paid with the Kinko credit card, 0 when paid from an account.
+            You received `amount_cents - fee_cents`.
+        payment_method:
+          type: [string, "null"]
+          enum: [balance, credit_card, null]
+          description: How the customer paid. null until paid. You never receive any card data.
+        installments: { type: [integer, "null"], description: Installments the customer chose. null unless paid by card. }
+        max_installments: { type: integer, minimum: 0, maximum: 12, description: 0 means the card is not offered. }
+        interest_free_installments: { type: boolean }
         amount_refunded_cents: { type: integer }
         refunded: { type: boolean, description: "true once the whole amount was refunded." }
         currency: { type: string, examples: [USD] }
@@ -892,9 +1098,45 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
+    InstallmentPlan:
+      type: object
+      required: [installments, first_installment_cents, installment_cents, total_cents, interest_cents, interest_free]
+      properties:
+        installments: { type: integer }
+        first_installment_cents: { type: integer, description: Takes the cents that don't divide evenly. }
+        installment_cents: { type: integer }
+        total_cents: { type: integer, description: Everything the customer pays, interest included. }
+        interest_cents: { type: integer }
+        interest_free: { type: boolean }
+
+    CardAuthorization:
+      type: object
+      required: [object, id, status, code_expires_at, approval_expires_at, plan]
+      properties:
+        object: { const: card_authorization }
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [awaiting_code, awaiting_approval, approved, denied, expired, failed]
+          description: |
+            `awaiting_code` (1 minute) → `awaiting_approval` (5 minutes) → `approved` | `denied` | `failed` | `expired`.
+        code_expires_at: { type: string, format: date-time }
+        approval_expires_at: { type: [string, "null"], format: date-time }
+        plan: { $ref: "#/components/schemas/InstallmentPlan" }
+
+    CardSettings:
+      type: object
+      required: [object, max_installments, interest_free_installments, fee_bps]
+      properties:
+        object: { const: card_settings }
+        max_installments: { type: integer, minimum: 0, maximum: 12 }
+        interest_free_installments: { type: boolean }
+        fee_bps: { type: integer, description: "Card fee in basis points: 500 is 5%." }
+
     Checkout:
       type: object
       required: [object, code, livemode, status, amount_cents, currency, description, expires_at, paid_at, merchant,
+                 payment_method, installments, card_options,
                  success_redirect_url, cancel_redirect_url]
       properties:
         object: { const: checkout }
@@ -912,6 +1154,12 @@ components:
           properties:
             name: { type: string }
             sector: { type: [string, "null"] }
+        payment_method: { type: [string, "null"] }
+        installments: { type: [integer, "null"] }
+        card_options:
+          type: array
+          description: Every installment choice of the Kinko credit card. Empty when the charge doesn't accept it.
+          items: { $ref: "#/components/schemas/InstallmentPlan" }
         success_redirect_url: { type: [string, "null"] }
         cancel_redirect_url: { type: [string, "null"] }
 
@@ -938,6 +1186,9 @@ components:
           properties:
             account_uuid: { type: string }
             balance_cents: { type: integer }
+            available_cents: { type: integer, description: Balance plus the approved overdraft. }
+            overdraft_used_cents: { type: integer, description: How much of this payment the overdraft would cover. }
+            account_blocked: { type: boolean }
             sufficient_funds: { type: boolean }
             is_merchant: { type: boolean }
             already_paid_by_you: { type: boolean }
@@ -1042,13 +1293,25 @@ components:
         | `not_refundable` | 422 | Only paid charges can be refunded |
         | `refund_exceeds_amount` | 422 | More than what is left to refund |
         | `insufficient_funds_for_refund` | 422 | Your balance is too low for the refund |
-        | `account_not_found` | 404 | The payout's destination account doesn't exist |
+        | `account_not_found` | 404 | The payout's destination, or the account typed on the checkout, doesn't exist |
+        | `account_blocked` | 422 | The paying account is blocked until its debt is paid |
+        | `card_not_accepted` | 422 | The charge has `max_installments: 0` |
+        | `invalid_installments` | 422 | More installments than the charge allows |
+        | `no_credit_card` | 422 | The customer has no Kinko card: offer payment from the account |
+        | `card_unavailable` | 422 | The customer's Kinko card is blocked |
+        | `credit_limit_exceeded` | 422 | The purchase is larger than the customer's available limit |
+        | `invalid_authorization_code` | 422 | Wrong code from the Kinko app |
+        | `authorization_expired` | 422 | The code (1 minute) or the approval (5 minutes) expired |
+        | `authorization_not_pending` | 409 | The card authorization already moved on |
+        | `too_many_attempts` | 429 | Too many codes or authorizations: wait a few minutes |
         | `same_account` | 422 | A payout can't go to your own account |
       enum: [parameter_missing, parameter_invalid, validation_failed, authentication_required, invalid_api_key,
              invalid_token, business_account_required, session_required, resource_missing, idempotency_conflict,
              already_paid, expired, canceled, not_cancelable, own_payment_request, invalid_payment_code,
              insufficient_funds, test_mode_charge, live_mode_charge, not_refundable, refund_exceeds_amount,
-             insufficient_funds_for_refund, account_not_found, same_account]
+             insufficient_funds_for_refund, account_not_found, same_account, account_blocked, card_not_accepted,
+             invalid_installments, no_credit_card, card_unavailable, credit_limit_exceeded,
+             invalid_authorization_code, authorization_expired, authorization_not_pending, too_many_attempts]
 
     Error:
       type: object
@@ -1060,7 +1323,8 @@ components:
           properties:
             type:
               type: string
-              enum: [invalid_request_error, authentication_error, permission_error, payment_error, idempotency_error]
+              enum: [invalid_request_error, authentication_error, permission_error, payment_error, idempotency_error,
+                     rate_limit_error]
             code: { $ref: "#/components/schemas/ErrorCode" }
             message: { type: string, description: For humans. May change; don't match on it. }
             param: { type: [string, "null"] }

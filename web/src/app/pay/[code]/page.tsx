@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ApiError } from "@/lib/api";
+import { money, overdraftText, planLabel } from "@/lib/credit-text";
 import { formatCurrency } from "@/lib/format";
 import { getCheckout, getPaymentPreview, type Checkout, type PaymentPreview } from "@/lib/kinko";
 import { formatPaymentCode, normalizePaymentCode } from "@/lib/payment-code";
@@ -9,6 +10,7 @@ import { safeExternalUrl } from "@/lib/redirects";
 import { getToken } from "@/lib/session";
 import { payCheckout, simulateCheckoutPayment } from "./actions";
 import { CheckoutButton } from "./checkout-button";
+import { PaymentMethods } from "./payment-methods";
 
 export const metadata: Metadata = { title: "Checkout · Kinko", robots: { index: false } };
 
@@ -54,11 +56,30 @@ function TestModeBanner() {
 
 function blocker(p: PaymentPreview): string | null {
   if (p.payer.is_merchant) return "This is your own charge.";
-  if (!p.payer.sufficient_funds) return "You don't have enough balance to pay this charge.";
+  if (p.payer.account_blocked) return "Your account is blocked because of an overdue debt. Pay the debt to use it again.";
+  if (!p.payer.sufficient_funds) return "You don't have enough balance or overdraft limit to pay this charge.";
   return null;
 }
 
-async function LivePayment({ checkout }: { checkout: Checkout }) {
+/** Pay from another device: the Kinko app reads the QR code or the pasted code. */
+function PayInTheApp({ code }: { code: string }) {
+  return (
+    <details className="rounded-xl border border-black/10 p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Pay with the Kinko app (QR code or payment code)</summary>
+      <div className="mt-3 space-y-3 text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element -- dynamic SVG from our own route */}
+        <img src={`/api/qr/${code}`} alt="QR code of this payment" className="mx-auto size-44" />
+        <p className="rounded-xl bg-chip px-3 py-2 font-mono text-xs break-all select-all">{formatPaymentCode(code)}</p>
+        <p className="text-xs text-muted">In the app, open Pay and scan the QR code or paste the code.</p>
+        <a href={`/pay/${code}`} className="btn-ghost w-full">
+          I&apos;ve paid in the app
+        </a>
+      </div>
+    </details>
+  );
+}
+
+async function AccountPayment({ checkout }: { checkout: Checkout }) {
   const loginHref = `/login?next=${encodeURIComponent(`/pay/${checkout.code}`)}`;
 
   if (!(await getToken())) {
@@ -74,6 +95,7 @@ async function LivePayment({ checkout }: { checkout: Checkout }) {
           </Link>
           , add balance and come back to this page.
         </p>
+        <PayInTheApp code={checkout.code} />
       </div>
     );
   }
@@ -87,8 +109,14 @@ async function LivePayment({ checkout }: { checkout: Checkout }) {
       <dl className="divide-y divide-black/5 border-y border-black/5 text-sm">
         <div className="flex justify-between py-2">
           <dt className="text-muted">Your balance</dt>
-          <dd className="font-medium tabular-nums">{formatCurrency(preview.payer.balance_cents / 100, preview.currency)}</dd>
+          <dd className="font-medium tabular-nums">{money(preview.payer.balance_cents, preview.currency)}</dd>
         </div>
+        {preview.payer.available_cents > Math.max(preview.payer.balance_cents, 0) && (
+          <div className="flex justify-between py-2">
+            <dt className="text-muted">Available with overdraft</dt>
+            <dd className="font-medium tabular-nums">{money(preview.payer.available_cents, preview.currency)}</dd>
+          </div>
+        )}
         <div className="flex justify-between gap-4 py-2">
           <dt className="text-muted">Debited from</dt>
           <dd className="min-w-0 break-all text-right font-mono text-xs">{preview.payer.account_uuid}</dd>
@@ -99,8 +127,29 @@ async function LivePayment({ checkout }: { checkout: Checkout }) {
           {reason}
         </p>
       )}
+      {!reason && preview.payer.overdraft_used_cents > 0 && (
+        <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <strong>This payment uses {money(preview.payer.overdraft_used_cents, preview.currency)} of your overdraft.</strong>{" "}
+          {overdraftText(preview.credit_terms)}
+        </p>
+      )}
       <CheckoutButton action={payCheckout.bind(null, checkout.code)} label={`Pay ${amount}`} pendingLabel="Paying…" disabled={!!reason} />
+      <PayInTheApp code={checkout.code} />
     </div>
+  );
+}
+
+function LivePayment({ checkout }: { checkout: Checkout }) {
+  const account = <AccountPayment checkout={checkout} />;
+  if (checkout.card_options.length === 0) return account;
+  return (
+    <PaymentMethods
+      code={checkout.code}
+      currency={checkout.currency}
+      merchant={checkout.merchant.name}
+      options={checkout.card_options}
+      account={account}
+    />
   );
 }
 
@@ -128,6 +177,9 @@ async function CheckoutContent({ params }: { params: PageProps<"/pay/[code]">["p
         </span>
         <h1 className="text-lg font-bold">Payment complete</h1>
         <Summary checkout={checkout} />
+        {checkout.payment_method === "credit_card" && (
+          <p className="text-sm text-muted">Kinko credit card, {checkout.installments}x</p>
+        )}
         {checkout.paid_at && <p className="text-xs text-subtle">Paid on {DATE_TIME.format(new Date(checkout.paid_at))} UTC</p>}
         <BackToMerchant url={checkout.success_redirect_url} merchant={merchant} primary />
       </div>
@@ -159,7 +211,23 @@ async function CheckoutContent({ params }: { params: PageProps<"/pay/[code]">["p
           action={simulateCheckoutPayment.bind(null, checkout.code)}
           label="Simulate successful payment"
           pendingLabel="Simulating…"
-        />
+        >
+          {checkout.card_options.length > 0 && (
+            <div>
+              <label htmlFor="installments" className="field-label">
+                Payment method to simulate
+              </label>
+              <select id="installments" name="installments" defaultValue="" className="field">
+                <option value="">Kinko account</option>
+                {checkout.card_options.map((plan) => (
+                  <option key={plan.installments} value={plan.installments}>
+                    Kinko credit card, {planLabel(plan, checkout.currency)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </CheckoutButton>
       )}
       <BackToMerchant url={checkout.cancel_redirect_url} merchant={merchant} />
     </div>

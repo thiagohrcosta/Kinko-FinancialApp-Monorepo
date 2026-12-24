@@ -71,7 +71,7 @@ describe('payPaymentRequest', () => {
   });
 
   it.each([
-    [422, 'insufficient_funds', "You don't have enough balance to pay this charge."],
+    [422, 'insufficient_funds', "You don't have enough balance or overdraft limit to pay this charge."],
     [409, 'already_paid', 'This charge has already been paid.'],
     [422, 'expired', 'This charge has expired. Ask the merchant for a new code.'],
     [422, 'canceled', 'The merchant canceled this charge.'],
@@ -97,7 +97,7 @@ describe('paymentBlocker', () => {
     [preview({ status: 'canceled' }), 'The merchant canceled this charge.'],
     [preview({ status: 'expired' }), 'This charge has expired. Ask the merchant for a new code.'],
     [preview({}, { is_merchant: true }), 'This is your own charge.'],
-    [preview({}, { sufficient_funds: false }), "You don't have enough balance to pay this charge."],
+    [preview({}, { sufficient_funds: false }), "You don't have enough balance or overdraft limit to pay this charge."],
   ])('blocks %#', (p, reason) => {
     expect(paymentBlocker(p)).toBe(reason);
   });

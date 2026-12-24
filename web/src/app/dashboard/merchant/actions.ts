@@ -12,15 +12,18 @@ import {
   refundCharge,
   revokeApiKey,
   rotateWebhookSecret,
+  saveCardSettings,
   saveWebhookEndpoint,
   simulateChargePayment,
   type Charge,
   type Mode,
 } from "@/lib/kinko";
 
+type ChargeValues = { amount: string; description: string; reference: string; expires: string; card: string; interestFree: string };
+
 export type CreateChargeState =
   | { status: "idle" }
-  | { status: "error"; error: string; values: { amount: string; description: string; reference: string; expires: string } }
+  | { status: "error"; error: string; values: ChargeValues }
   | { status: "success"; charge: Charge };
 
 const EXPIRY_OPTIONS = new Set(["900", "3600", "86400", "604800"]);
@@ -42,6 +45,9 @@ export async function createChargeAction(_prev: CreateChargeState, formData: For
     description: String(formData.get("description") ?? "").trim(),
     reference: String(formData.get("reference") ?? "").trim(),
     expires: String(formData.get("expires") ?? "86400"),
+    // Empty: the store's card settings
+    card: String(formData.get("card") ?? ""),
+    interestFree: String(formData.get("interest_free") ?? ""),
   };
   const amountCents = parseAmountToCents(values.amount);
   if (!amountCents) return { status: "error", error: "Enter a valid amount greater than zero (e.g. 25.50).", values };
@@ -54,6 +60,8 @@ export async function createChargeAction(_prev: CreateChargeState, formData: For
         description: values.description,
         ...(values.reference ? { external_reference: values.reference } : {}),
         expires_in: Number(EXPIRY_OPTIONS.has(values.expires) ? values.expires : "86400"),
+        ...(values.card ? { max_installments: Number(values.card) } : {}),
+        ...(values.interestFree ? { interest_free_installments: values.interestFree === "true" } : {}),
       },
       modeFrom(formData.get("mode")),
     );
@@ -115,6 +123,21 @@ export async function refundChargeAction(
   } catch (err) {
     if (err instanceof ApiError && err.code && REFUND_ERRORS[err.code]) return { status: "error", error: REFUND_ERRORS[err.code] };
     return { status: "error", error: message(err, "We couldn't refund the charge. Please try again.") };
+  }
+}
+
+export type CardSettingsState = { status: "idle" } | { status: "error"; error: string } | { status: "saved" };
+
+export async function saveCardSettingsAction(_prev: CardSettingsState, formData: FormData): Promise<CardSettingsState> {
+  try {
+    await saveCardSettings({
+      max_installments: Number(formData.get("max_installments")),
+      interest_free_installments: formData.get("interest_free") !== "false",
+    });
+    revalidatePath("/dashboard/merchant/card");
+    return { status: "saved" };
+  } catch (err) {
+    return { status: "error", error: message(err, "We couldn't save the settings. Please try again.") };
   }
 }
 

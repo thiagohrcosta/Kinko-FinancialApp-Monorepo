@@ -45,7 +45,7 @@ module Payments
                             description: "Payment from #{payer.full_name}: #{request.description}")
         end
 
-        request.update!(status: "paid", paid_at: Time.current, payer_account: payer_account)
+        request.update!(status: "paid", payment_method: "balance", paid_at: Time.current, payer_account: payer_account)
 
         request.notify_merchant("payment_request.paid")
         request
@@ -56,6 +56,8 @@ module Payments
       result
     rescue Accounts::InsufficientFunds
       raise Payments::InsufficientFunds
+    rescue Accounts::AccountBlocked
+      raise Payments::AccountBlocked
     end
 
     private

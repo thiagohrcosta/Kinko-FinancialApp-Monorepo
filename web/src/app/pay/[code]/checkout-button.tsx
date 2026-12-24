@@ -11,16 +11,20 @@ export function CheckoutButton({
   label,
   pendingLabel,
   disabled = false,
+  children,
 }: {
-  action: () => Promise<CheckoutActionState>;
+  action: (prev: CheckoutActionState, formData: FormData) => Promise<CheckoutActionState>;
   label: string;
   pendingLabel: string;
   disabled?: boolean;
+  /** Extra fields sent with the form. */
+  children?: React.ReactNode;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
 
   return (
     <form action={formAction} className="space-y-3">
+      {children}
       {state.status === "error" && (
         <p role="alert" className="rounded-xl bg-[#FFF5F5] px-3 py-2 text-sm text-kinko">
           {state.error}

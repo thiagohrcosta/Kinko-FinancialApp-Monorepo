@@ -67,6 +67,12 @@ module Payments
     def self.default_message = "Insufficient funds"
   end
 
+  class AccountBlocked < PaymentError
+    self.code = "account_blocked"
+    self.type = "payment_error"
+    def self.default_message = "This account is blocked until its debt is paid"
+  end
+
   class IdempotencyConflict < PaymentError
     self.code = "idempotency_conflict"
     self.type = "idempotency_error"

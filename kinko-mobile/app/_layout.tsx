@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { CardAuthorizationPrompt } from '@/components/card-authorization-prompt';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 
 export const unstable_settings = {
@@ -46,6 +47,7 @@ function RootLayoutContent() {
           <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
         </Stack.Protected>
       </Stack>
+      {isAuthenticated && <CardAuthorizationPrompt />}
       <StatusBar style="auto" />
     </ThemeProvider>
   );

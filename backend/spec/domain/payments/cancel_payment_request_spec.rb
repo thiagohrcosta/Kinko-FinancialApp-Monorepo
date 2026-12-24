@@ -15,7 +15,7 @@ RSpec.describe Payments::CancelPaymentRequest do
 
   it "refuses paid, canceled and expired charges" do
     payer = create(:user, email: "payer@example.com")
-    paid = create(:payment_request, merchant: merchant, status: "paid", paid_at: Time.current, payer_account: payer.primary_account)
+    paid = create(:payment_request, merchant: merchant, status: "paid", payment_method: "balance", paid_at: Time.current, payer_account: payer.primary_account)
     canceled = create(:payment_request, merchant: merchant, status: "canceled", canceled_at: Time.current)
     lapsed = create(:payment_request, merchant: merchant)
     lapsed.update_columns(expires_at: 1.minute.ago)

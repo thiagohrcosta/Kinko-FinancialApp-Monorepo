@@ -90,6 +90,11 @@ class PaymentRequest < ApplicationRecord
       status: effective_status,
       amount_cents: amount_cents,
       fee_cents: fee_cents,
+      # null until paid. "credit_card" is all a store ever learns about the card.
+      payment_method: payment_method,
+      installments: installments,
+      max_installments: max_installments,
+      interest_free_installments: interest_free_installments,
       amount_refunded_cents: amount_refunded_cents,
       refunded: paid? && amount_refunded_cents == amount_cents,
       currency: currency,

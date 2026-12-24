@@ -35,7 +35,8 @@ RSpec.describe "API reference (docs/openapi.yaml)", type: :request do
 
   it "lists every error code the API can return" do
     # NotPayable is only a base class: every error raised is one of its subclasses.
-    raised = Payments::PaymentError.descendants - [ Payments::NotPayable ]
+    # CreditError covers the customer and admin endpoints, which aren't in this reference.
+    raised = Payments::PaymentError.descendants - [ Payments::NotPayable, Credit::CreditError ] - Credit::CreditError.descendants
     codes = raised.map(&:code) +
             %w[parameter_missing validation_failed resource_missing authentication_required invalid_token
                invalid_api_key business_account_required session_required invalid_payment_code]

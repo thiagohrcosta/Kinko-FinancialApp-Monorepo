@@ -25,7 +25,7 @@ module Payments
     def call(merchant:, destination_account_uuid:, amount_cents:, description:, idempotency_key:,
              external_reference: nil, metadata: {}, livemode: true, api_key: nil)
       account = merchant.primary_account
-      destination = ::Account.find_by(uuid: destination_account_uuid.to_s)
+      destination = ::Account.checking.find_by(uuid: destination_account_uuid.to_s)
       raise AccountNotFound.new(param: "destination_account_uuid") unless destination
       raise SameAccount.new(param: "destination_account_uuid") if destination.id == account.id
 
@@ -55,6 +55,8 @@ module Payments
       raise InsufficientFunds if result.payout.failed?
 
       result
+    rescue Accounts::AccountBlocked
+      raise AccountBlocked
     end
 
     private

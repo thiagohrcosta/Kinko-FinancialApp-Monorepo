@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
+import { getCreditOverview } from "@/lib/credit";
 import { getBalance } from "@/lib/kinko";
+import { money } from "@/lib/credit-text";
 import { formatCurrency } from "@/lib/format";
 import { CopyButton } from "@/components/copy-button";
 import { CardIcon, ChevronRightIcon, TrendDownIcon, TrendUpIcon, WalletIcon } from "@/components/line-icons";
@@ -16,11 +18,27 @@ function IconTile({ children }: { children: React.ReactNode }) {
 
 /** The three cards under the hero: balance, spending and the Kinko account card. */
 export async function BalanceSummary() {
-  const { account_uuid, balance, income, expenses } = await getBalance();
+  const [{ account_uuid, income, expenses, status, balance_cents, overdraft_limit_cents, overdraft_used_cents, available_cents }, { card }] = await Promise.all([
+    getBalance(),
+    getCreditOverview(),
+  ]);
   const spentShare = income > 0 ? Math.round((expenses / income) * 100) : null;
 
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1.05fr]">
+      {(status === "blocked" || overdraft_used_cents > 0) && (
+        <Link
+          href="/dashboard/card"
+          role="alert"
+          className="rounded-2xl border border-kinko/30 bg-[#FFF5F5] p-4 text-sm text-ink-soft md:col-span-2 xl:col-span-3"
+        >
+          <strong className="text-kinko">
+            {status === "blocked" ? "Your account is blocked because of an overdue debt." : `You are using ${money(overdraft_used_cents)} of your overdraft.`}
+          </strong>{" "}
+          {status === "blocked" ? "Money you receive pays the debt first." : "Money you receive pays it first."}{" "}
+          <span className="font-semibold underline">See what you owe and the dates</span>
+        </Link>
+      )}
       {/* Balance */}
       <div className="panel panel-hover animate-rise flex items-center gap-5 p-5" style={{ "--delay": "80ms" } as React.CSSProperties}>
         <IconTile>
@@ -28,10 +46,18 @@ export async function BalanceSummary() {
         </IconTile>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-medium text-ink-soft">Available balance</p>
+            <p className="text-sm font-medium text-ink-soft">{overdraft_limit_cents > 0 ? "Balance" : "Available balance"}</p>
             <HideAmountsToggle />
           </div>
-          <AnimatedAmount value={Number(balance)} className="block text-[28px] leading-tight font-bold text-ink" />
+          <AnimatedAmount
+            value={balance_cents / 100}
+            className={`block text-[28px] leading-tight font-bold ${balance_cents < 0 ? "text-debit" : "text-ink"}`}
+          />
+          {overdraft_limit_cents > 0 && (
+            <p className="text-xs text-muted">
+              <AnimatedAmount value={available_cents / 100} /> available with overdraft
+            </p>
+          )}
           <p className="mt-1 flex items-center gap-1 text-sm text-credit">
             <TrendUpIcon className="size-4" />
             <span className="font-semibold">{formatCurrency(income)}</span>
@@ -99,6 +125,22 @@ export async function BalanceSummary() {
           <CopyButton value={account_uuid} label="Copy number" />
         </div>
       </div>
+
+      {/* The card's limit is credit, not money in the account: always shown apart from the balance. */}
+      {card && (
+        <Link href="/dashboard/card" className="panel panel-hover flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm md:col-span-2 xl:col-span-3">
+          <span className="font-semibold">Kinko credit card</span>
+          <span className="text-muted">
+            {card.status === "blocked" ? (
+              <span className="font-semibold text-kinko">Blocked</span>
+            ) : (
+              <>
+                <AnimatedAmount value={card.available_cents / 100} className="font-semibold text-ink" /> available of {money(card.limit_cents)}
+              </>
+            )}
+          </span>
+        </Link>
+      )}
     </div>
   );
 }

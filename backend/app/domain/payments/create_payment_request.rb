@@ -8,7 +8,8 @@ module Payments
     Result = Struct.new(:payment_request, :created, keyword_init: true)
 
     def call(merchant:, amount_cents:, description:, external_reference: nil, expires_in: nil,
-             metadata: {}, idempotency_key: nil, api_key: nil, livemode: true, success_url: nil, cancel_url: nil)
+             metadata: {}, idempotency_key: nil, api_key: nil, livemode: true, success_url: nil, cancel_url: nil,
+             max_installments: nil, interest_free_installments: nil)
       account = merchant.primary_account
       attrs = {
         # Integer("10.5") is nil (rejected); Integer(10.5) would silently truncate.
@@ -21,7 +22,11 @@ module Payments
         success_url: success_url.presence,
         cancel_url: cancel_url.presence
       }
-      fingerprint = self.class.fingerprint(attrs.merge(expires_in: expires_in.presence&.to_s))
+      # Only what the merchant sent goes in the fingerprint: its card defaults may
+      # change between a request and its retry.
+      card_params = { max_installments: parse_installments(max_installments),
+                      interest_free_installments: parse_boolean(interest_free_installments) }.compact
+      fingerprint = self.class.fingerprint(attrs.merge(expires_in: expires_in.presence&.to_s, **card_params))
 
       if idempotency_key.present?
         existing = PaymentRequest.find_by(merchant_account: account, livemode: livemode, idempotency_key: idempotency_key)
@@ -30,6 +35,9 @@ module Payments
 
       request = PaymentRequest.create!(
         **attrs,
+        max_installments: merchant.card_max_installments,
+        interest_free_installments: merchant.card_interest_free,
+        **card_params,
         merchant_account: account,
         merchant_api_key: api_key,
         idempotency_key: idempotency_key.presence,
@@ -62,6 +70,22 @@ module Payments
       raise IdempotencyConflict unless same
 
       Result.new(payment_request: existing, created: false)
+    end
+
+    def parse_installments(raw)
+      return if raw.nil?
+
+      number = raw.is_a?(Integer) ? raw : Integer(raw.to_s, 10, exception: false)
+      return number if number&.between?(0, Credit::Terms::MAX_INSTALLMENTS)
+
+      raise InvalidParams.new("max_installments must be an integer from 0 to 12", param: "max_installments")
+    end
+
+    def parse_boolean(raw)
+      return raw if [ nil, true, false ].include?(raw)
+      return raw == "true" if %w[true false].include?(raw)
+
+      raise InvalidParams.new("interest_free_installments must be true or false", param: "interest_free_installments")
     end
 
     def ttl(expires_in)

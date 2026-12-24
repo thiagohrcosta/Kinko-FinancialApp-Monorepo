@@ -26,8 +26,19 @@ The browser never talks to Rails directly. Next.js acts as a **BFF (backend-for-
 | `/dashboard/statement?month=YYYY-MM` | Monthly statement grouped by day, with totals and month navigation |
 | `/dashboard/transfer` | Transfer to another account (UUID); shows your own account number with a copy button |
 | `/dashboard/deposit` | Card deposit through the Stripe Payment Element |
+| `/dashboard/card` | Kinko credit card and overdraft: request, limits, invoices, early payment, automatic debit, due day, costs |
+| `/dashboard/merchant/card` | The store's card settings: maximum installments, with or without interest |
+| `/dashboard/admin` | Admins only: credit requests with the 24-month score, decisions and limits (Rails answers 404 to everyone else) |
+| `/pay/<code>` | Hosted checkout: Kinko account, or Kinko credit card confirmed in the customer's Kinko session |
 
 Dates and times are shown in **UTC** to match how the backend buckets months (see `src/lib/format.ts`).
+
+### Card payments on the checkout
+
+The customer never types card data. `/pay/<code>` asks for the account number and the installments, then for a
+single-use code shown in the customer's Kinko app or in any `/dashboard` page (`CardAuthorizationPrompt`), and waits for
+their yes or no there. The browser only talks to this app: both sides poll route handlers (`/api/checkout/…`,
+`/api/card-authorizations`) that call Rails from the server.
 
 ### Deposits (Stripe)
 

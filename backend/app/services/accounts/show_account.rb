@@ -1,7 +1,7 @@
 module Accounts
   class ShowAccount
     def call(user:, account_id:)
-      account = user.accounts.find_by!(uuid: account_id)
+      account = user.accounts.checking.find_by!(uuid: account_id)
       domain_account = AccountRepository.load(account.uuid)
       {
         uuid: domain_account.uuid,

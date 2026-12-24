@@ -14,6 +14,8 @@ export type SessionUser = {
   fullName: string;
   /** Absent in sessions created before the merchant area existed: treated as individual. */
   userType?: "individual" | "business";
+  /** Only decides which menus appear: Rails checks the role on every admin request. */
+  role?: "customer" | "admin";
 };
 
 const cookieOptions = {

@@ -1,10 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { getCreditOverview } from "@/lib/credit";
 import { AccountCard } from "../_components/account-card";
 import { CardSkeleton } from "../_components/skeleton";
 import { TransferForm } from "./transfer-form";
 
 export const metadata: Metadata = { title: "Transfer · Kinko" };
+
+async function Form() {
+  const { overdraft, terms } = await getCreditOverview();
+  return <TransferForm overdraft={{ balanceCents: overdraft.balance_cents, availableCents: overdraft.available_cents, terms }} />;
+}
 
 export default function TransferPage() {
   return (
@@ -20,7 +26,9 @@ export default function TransferPage() {
         </Suspense>
       </div>
       <div className="min-w-0 md:col-span-3 md:pt-11">
-        <TransferForm />
+        <Suspense fallback={<CardSkeleton className="h-80" />}>
+          <Form />
+        </Suspense>
       </div>
     </div>
   );

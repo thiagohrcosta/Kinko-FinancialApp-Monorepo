@@ -34,9 +34,10 @@ export function TestModeNotice() {
   );
 }
 
-export function MerchantTabs({ active }: { active: "charges" | "developers" }) {
+export function MerchantTabs({ active }: { active: "charges" | "card" | "developers" }) {
   const tabs = [
     { key: "charges", href: "/dashboard/merchant", label: "Charges" },
+    { key: "card", href: "/dashboard/merchant/card", label: "Card payments" },
     { key: "developers", href: "/dashboard/merchant/developers", label: "API keys & webhooks" },
   ] as const;
   return (

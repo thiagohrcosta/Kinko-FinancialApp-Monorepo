@@ -15,7 +15,7 @@ module Api
         service = Payments::CreatePaymentIntent.new
 
         response = service.call(
-          account_uuid: current_user.accounts.first.uuid,
+          account_uuid: current_user.primary_account.uuid,
           amount_cents: amount_cents
         )
 
