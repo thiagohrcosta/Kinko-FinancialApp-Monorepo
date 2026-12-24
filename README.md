@@ -1,6 +1,26 @@
 # KINKO — Ledger-Driven Fintech (Stripe-Powered Digital Banking Simulation)
 <img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/3558d184-3c8e-43a0-a7b6-6fb9ae41690e" />
 
+**KINKO is a ledger-first digital bank and payment gateway**: every movement of money lives in its own immutable,
+double-entry ledger, and any product can plug it in as a payment method.
+
+## Why Kinko exists
+
+Producing software has become cheap, and so has acquiring knowledge. What remains valuable is the technical judgment
+to turn a CEO's idea into a working system: gathering solid requirements, making conscious architecture and software
+design choices, and knowing which rules can never be broken. In an AI-first world, a software engineer is above all a
+**product engineer**, able to talk to every area of the company and deliver fast, precise solutions.
+
+Kinko is that idea put into practice. It began as a system coded 100% by hand. Today's market demands speed, security
+and plug-and-play solutions, so the project evolved with it, while its foundation stayed the same: the financial
+principles that do not change, applied to real problems of today.
+
+| What the market demands | How Kinko answers |
+| --- | --- |
+| **Speed** | AI agents work under written rules ([AGENTS.md](AGENTS.md)), and every change goes through a pull request and automated checks |
+| **Security** | Immutable double-entry ledger, idempotent payments, signed webhooks, API keys stored only as digests |
+| **Plug and play** | A REST API, a hosted checkout and webhooks, so a business can accept Kinko [like any other gateway](#kinko-payments-the-payment-gateway) |
+
 ## Project Overview
 
 **KINKO** is a full-stack fintech platform composed of:
