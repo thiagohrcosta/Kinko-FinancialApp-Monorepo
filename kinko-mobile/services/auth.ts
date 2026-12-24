@@ -44,7 +44,9 @@ export const authService = {
         if (!error.response) {
           throw new Error('Could not reach the server. Check your connection.');
         }
-        throw new Error(error.response?.data?.error || 'Login failed');
+        // { error: "text" }, or { error: { code, message } } when the login is blocked.
+        const failure = error.response?.data?.error;
+        throw new Error((typeof failure === 'string' ? failure : failure?.message) || 'Login failed');
       }
       throw error;
     }
