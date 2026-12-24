@@ -20,6 +20,8 @@ Kinko is a **ledger-first digital bank and payment gateway**.
 
 - Users deposit with a card (Stripe), transfer to each other, pay businesses with a payment code, a QR code or a
   hosted checkout, and see a statement.
+- Approved customers get a **Kinko credit card** (installments, monthly invoices) and an **overdraft** on their
+  account. Kinko is the lender: fees and interest are movements in the ledger like any other.
 - Businesses create charges, receive signed webhooks, manage API keys, refund payments and pay out to other Kinko
   accounts, the same way they would integrate any payment gateway.
 - Stripe is only the external card processor. **Kinko keeps its own accounting**: every movement of money lives in
@@ -65,6 +67,10 @@ When two solutions are possible, choose by this order:
 | Payout | A merchant sending its balance to another Kinko account, not a withdrawal to an outside bank |
 | Live / test mode (`livemode`) | Kinko's own modes, set by the API key; unrelated to Stripe's test mode |
 | System account (`SYSTEM_ACCOUNT_UUID`) | Kinko's own account, the counterparty of card deposits. Created by the seeds; without it no deposit can settle |
+| Checking account | The customer's bank account. Its balance goes below zero only within an approved overdraft limit, or when Kinko charges interest or fees |
+| Card account | The ledger side of a credit card. Its balance is minus what the customer owes on the card |
+| Revenue account (`Account.revenue`) | What Kinko earns: card fees, interest and late fees. There is only one, created by the seeds |
+| Overdraft | How far below zero a checking account may go. An admin approves the limit; a limit is configuration, never a balance |
 | `Accounts::Account` / `Account` | The domain object that decides (`app/domain`) / the database record |
 
 ## 2. Repository layout
@@ -115,8 +121,16 @@ These decisions look like details in the code. They are deliberate; do not "simp
 - **Lock order:** the charge first, then the accounts in id order. Another order can deadlock. A payout locks the
   accounts before inserting its row, because the insert itself takes a lock on them.
 - **Both legs share a `transaction_id`:** the `public_id` of the charge, refund or payout, or a new UUID for a
-  transfer. The Stripe PaymentIntent id is kept as `reference`. Both are unique per account in the database, so the
-  same movement cannot be written twice even if the code has a bug.
+  transfer, a deposit or an invoice payment. What Kinko charges or gives back is a separate movement whose id is a
+  prefix plus its cause (`fee:…`, `interest:…`, `late-fee:…`, `overdraft-interest:<account>:<day>`), so running the
+  daily job again cannot charge twice. The Stripe PaymentIntent id is kept as `reference`. Both are unique per account
+  in the database, so the same movement cannot be written twice even if the code has a bug.
+- **Who may go below zero:** `debit!` refuses to pass the balance plus the credit limit, and a blocked account has no
+  credit. `allow_negative` is only for the system account and for fees and interest (charged or returned), never for
+  money a customer or merchant decides to spend.
+- **A card purchase never touches the checking account**, and its refund goes back to the card: refunding it to the
+  checking account would turn credit into cash.
+- **Money entering a checking account pays overdue card debt first** (`Credit::SettleDebt`), in the same transaction.
 - **Stripe events are claimed in the transaction that applies them** (`WebhookEvent.process_once`), so a failure
   releases the claim and Stripe's retry is processed.
 - **A refusal that must be recorded** (an expired charge, a failed payout) is committed first and raised after the
