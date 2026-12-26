@@ -1,12 +1,13 @@
 "use server";
 
 import { runAction, text, type FormState } from "@/lib/form-state";
-import { money } from "@/lib/credit-text";
+import { LOAN_FIELDS_INVALID, money } from "@/lib/credit-text";
 import { parseAmountToCents } from "@/lib/format";
 import { acceptLoan, payInstallment, payOffLoan, refuseLoan, requestLoan, setLoanAutopay } from "@/lib/loans";
 
 const MESSAGES = {
   insufficient_funds: "Your balance is too low. Loans are never paid with the overdraft: deposit first.",
+  parameter_invalid: LOAN_FIELDS_INVALID,
   account_blocked: "Your account is blocked because of an overdue debt. Pay it first.",
 };
 
@@ -23,7 +24,7 @@ export async function acceptLoanAction(id: string, _prev: FormState, formData: F
   if (formData.get("agree") !== "on") return { status: "error", error: "Read and accept the terms to continue." };
   return runAction(async () => {
     const loan = await acceptLoan(id, formData.get("autopay") === "on");
-    return `${money(loan.principal_cents)} is in your account.`;
+    return `Loan paid out: ${money(loan.principal_cents)}. Anything overdue or below zero was paid from it first.`;
   }, MESSAGES);
 }
 
@@ -35,18 +36,18 @@ export async function refuseLoanAction(id: string, _prev: FormState, _formData: 
   });
 }
 
-export async function payInstallmentAction(id: string, number: number, _prev: FormState, _formData: FormData): Promise<FormState> {
+export async function payInstallmentAction(id: string, number: number, amount: number, _prev: FormState, _formData: FormData): Promise<FormState> {
   void _formData;
   return runAction(async () => {
-    await payInstallment(id, number);
-    return `Installment ${number} is paid.`;
+    await payInstallment(id, number, amount);
+    return `Installment ${number} is paid: ${money(amount)}.`;
   }, MESSAGES);
 }
 
-export async function payOffAction(id: string, _prev: FormState, _formData: FormData): Promise<FormState> {
+export async function payOffAction(id: string, amount: number, _prev: FormState, _formData: FormData): Promise<FormState> {
   void _formData;
   return runAction(async () => {
-    await payOffLoan(id);
+    await payOffLoan(id, amount);
     return "Your loan is paid off.";
   }, MESSAGES);
 }

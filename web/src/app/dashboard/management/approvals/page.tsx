@@ -34,7 +34,7 @@ async function Approvals() {
                     See the client first
                   </Link>
                 </div>
-                <LoanDecisionForm loanId={l.id} />
+                <LoanDecisionForm loanId={l.id} name={l.client.name} principal={l.principal_cents} />
               </li>
             ))}
           </ul>
@@ -75,7 +75,7 @@ async function Approvals() {
                   {b.requested_by} · {day(b.created_at)}
                 </p>
               </div>
-              <BlockRequestForm id={b.id} />
+              <BlockRequestForm id={b.id} name={b.client.name} />
             </li>
           ))}
         </ul>

@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { day, money, percent } from "@/lib/credit-text";
+import { formatTime } from "@/lib/format";
 import { getLoan, type Installment, type SchedulePart } from "@/lib/loans";
-import { LOAN_KINDS, LOAN_STATUSES } from "@/lib/staff-text";
+import { LOAN_KINDS, customerLoanStatus } from "@/lib/staff-text";
 import { CardSkeleton } from "../../_components/skeleton";
 import { Badge, Facts, PageTitle, Panel } from "../../_components/staff-ui";
 import { notFoundForOthers } from "../../admin/_components";
@@ -45,14 +46,21 @@ function Schedule({ parts }: { parts: (SchedulePart & Partial<Installment>)[] })
   );
 }
 
+/** Debts are paid first (AGENTS.md, section 3): the customer must know before accepting. */
+const settledFirst = (principal: number, debts: number): [string, React.ReactNode][] => [
+  ["Pays first what is overdue or below zero", money(debts)],
+  ["Left for you to use", money(principal - debts)],
+];
+
 async function Loan({ params }: { params: PageProps<"/dashboard/loans/[id]">["params"] }) {
   const loan = await getLoan((await params).id).catch(notFoundForOthers);
-  const status = LOAN_STATUSES[loan.status];
+  const status = customerLoanStatus(loan.status);
+  const parts = loan.schedule ?? loan.installments;
   const next = loan.installments.find((i) => i.status !== "paid");
 
   return (
     <div className="space-y-5">
-      <PageTitle title={loan.purpose} actions={<Badge tone={status.tone}>{loan.status === "offered" ? "Your answer needed" : status.label}</Badge>}>
+      <PageTitle title={loan.purpose} actions={<Badge tone={status.tone}>{status.label}</Badge>}>
         {LOAN_KINDS[loan.kind]}
       </PageTitle>
       <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -60,18 +68,20 @@ async function Loan({ params }: { params: PageProps<"/dashboard/loans/[id]">["pa
           <Panel title="Costs">
             <Facts
               rows={[
-                ["You receive", money(loan.principal_cents)],
+                ["Loan", money(loan.principal_cents)],
+                ...(loan.settles_first_cents ? settledFirst(loan.principal_cents, loan.settles_first_cents) : []),
                 ["Installments", `${loan.months} x ${money(loan.installment_cents)}`],
                 ["Interest", `${percent(loan.monthly_rate_bps)} a month · ${money(loan.interest_cents)}`],
                 ["Total to pay", <strong key="total">{money(loan.total_cents)}</strong>],
-                ["If an installment is late", "2% once, plus 1% a month by the day"],
-                ...(loan.status === "active" ? ([["Left to pay, without future interest", money(loan.outstanding_cents)]] as [string, React.ReactNode][]) : []),
+                ["If an installment is late", `${percent(loan.terms.late_fee_bps)} once, plus ${percent(loan.terms.late_monthly_rate_bps)} a month by the day`],
+                ...(loan.status === "active" ? ([["Principal left", money(loan.outstanding_cents)]] as [string, React.ReactNode][]) : []),
                 ["Your balance", money(loan.balance_cents)],
               ]}
             />
           </Panel>
+          {loan.reason && <Panel title="Why Kinko said no">{loan.reason}</Panel>}
           {loan.status === "offered" && (
-            <Panel title="Your answer" note={`This offer is valid until ${day(loan.offer_expires_at!)}.`}>
+            <Panel title="Your answer" note={`This offer is valid until ${day(loan.offer_expires_at!)}, ${formatTime(loan.offer_expires_at!)} UTC.`}>
               <div className="space-y-3">
                 <AcceptLoanForm id={loan.id} principal={loan.principal_cents} />
                 <RefuseLoanForm id={loan.id} label="Refuse this offer" />
@@ -93,9 +103,11 @@ async function Loan({ params }: { params: PageProps<"/dashboard/loans/[id]">["pa
             </Panel>
           )}
         </div>
-        <Panel title={loan.schedule ? "Installments, if you accept today" : "Installments"}>
-          <Schedule parts={loan.schedule ?? loan.installments} />
-        </Panel>
+        {parts.length > 0 && (
+          <Panel title={loan.schedule ? "Installments, if you accept today" : "Installments"}>
+            <Schedule parts={parts} />
+          </Panel>
+        )}
       </div>
     </div>
   );

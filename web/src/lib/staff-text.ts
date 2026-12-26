@@ -17,12 +17,14 @@ export function homeFor(role: Role | undefined) {
 }
 
 const WHOLE_DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const COMPACT_DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
+// A ledger difference is an error even when it is one cent: never rounded.
+const EXACT_DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const COMPACT_DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 });
 
 /** 123456 → "$1,235": for totals, where cents are noise. */
 export const dollars = (cents: number) => WHOLE_DOLLARS.format(cents / 100);
-/** 7513948800 → "$75.1M": for axes. */
-export const compactDollars = (cents: number) => COMPACT_DOLLARS.format(cents / 100);
+/** 7513948800 → "$75.1M", 28010 → "$280": for axes. */
+export const compactDollars = (cents: number) => (Math.abs(cents) < 100_000 ? dollars(cents) : COMPACT_DOLLARS.format(cents / 100));
 /** 458 → "4.6%"; null (nothing to divide by) → "—" */
 export const ratio = (bps: number | null) => (bps === null ? "—" : `${(bps / 100).toFixed(1)}%`);
 
@@ -40,6 +42,14 @@ export const LOAN_STATUSES: Record<string, { label: string; tone: Tone }> = {
   refused: { label: "Refused by the client", tone: "neutral" },
   expired: { label: "Expired", tone: "neutral" },
 };
+
+/** The same loan, in words for the person who asked for it. */
+export function customerLoanStatus(status: string) {
+  const { label, tone } = LOAN_STATUSES[status];
+  if (status === "offered") return { label: "Your answer needed", tone };
+  if (status === "refused") return { label: "You said no", tone };
+  return { label, tone };
+}
 
 export type Tone = "good" | "warning" | "bad" | "neutral";
 
@@ -84,7 +94,7 @@ export function bankInsights(bank: BankFigures): Insight[] {
   const { money, risk, people, managers, pending } = bank;
 
   if (money.ledger_difference_cents !== 0) {
-    found.push({ tone: "bad", text: `The ledger doesn't add up: ${COMPACT_DOLLARS.format(money.ledger_difference_cents / 100)} has no other side. Ask engineering to look at it today.` });
+    found.push({ tone: "bad", text: `The ledger doesn't add up: ${EXACT_DOLLARS.format(money.ledger_difference_cents / 100)} has no other side. Ask engineering to look at it today.` });
   }
   const over90 = risk.aging.find((b) => b.bucket === "90+")?.amount_cents ?? 0;
   if (over90 > 0) {

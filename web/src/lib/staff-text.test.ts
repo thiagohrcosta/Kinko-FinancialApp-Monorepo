@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { actionText, bankInsights, dollars, homeFor, plural, ratio, type BankFigures } from "./staff-text.ts";
+import { test } from "vitest";
+import { actionText, bankInsights, compactDollars, dollars, homeFor, plural, ratio, type BankFigures } from "./staff-text.ts";
 
 const healthy: BankFigures = {
   days: 30,
@@ -51,10 +51,30 @@ test("each role starts in its own place", () => {
 
 test("formats", () => {
   assert.equal(dollars(123_456), "$1,235");
+  assert.deepEqual([28_010, 7_513_948_800].map(compactDollars), ["$280", "$75.1M"]);
   assert.equal(ratio(458), "4.6%");
   assert.equal(ratio(null), "—");
   assert.equal(plural(1, "client"), "1 client");
   assert.equal(plural(1_200, "client"), "1,200 clients");
   assert.equal(actionText("access.blocked"), "blocked the login");
   assert.equal(actionText("something.new_thing"), "something new thing");
+});
+
+test("warns about concentration, too much lending and clients without a manager", () => {
+  const texts = bankInsights({
+    ...healthy,
+    money: { ledger_difference_cents: 0, loan_to_deposit_bps: 9_500 },
+    risk: { overdue_bps: 600, overdue_cents: 60_000, top10_deposits_bps: 6_000, aging: [] },
+    people: { clients: 100, clients_without_manager: 2 },
+  }).map((i) => i.text);
+  assert.deepEqual(texts, [
+    "6.0% of the credit is overdue ($600).",
+    "The ten largest clients hold 60.0% of the deposits: losing one would be felt.",
+    "Credit is 95.0% of the deposits: little is left for withdrawals.",
+    "2 clients without an account manager.",
+  ]);
+});
+
+test("a bank that lent nothing has no ratio to judge", () => {
+  assert.deepEqual(bankInsights({ ...healthy, money: { ledger_difference_cents: 0, loan_to_deposit_bps: null }, risk: { ...healthy.risk, overdue_bps: null } }), []);
 });

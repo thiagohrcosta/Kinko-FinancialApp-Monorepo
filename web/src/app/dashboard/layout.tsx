@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/session";
 import { STAFF_TITLES } from "@/lib/staff-text";
 import { logout } from "@/lib/session-actions";
 import { CardAuthorizationPrompt } from "./_components/card-authorization";
+import { NoticeProvider } from "./_components/notice";
 import { DashboardNav, DashboardNavCompact, NavFallback } from "./_components/nav";
 
 function initials(name: string | undefined) {
@@ -114,7 +115,9 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-5 pb-12 lg:-mt-4 lg:px-8">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-5 pb-12 lg:-mt-4 lg:px-8">
+          <NoticeProvider>{children}</NoticeProvider>
+        </main>
       </div>
       <CardAuthorizationPrompt />
     </div>

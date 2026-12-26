@@ -12,11 +12,11 @@ export function MonthColumns({ title, note, data, format }: { title: string; not
       <div className="mt-3 text-[11px] text-[#6b6b6b]">{format(max)}</div>
       <div className="flex h-32 border-t border-b border-t-black/5 border-b-black/20">
         {data.map((d, i) => (
-          <div key={d.month} tabIndex={0} aria-label={`${monthLabel(d.month)}: ${format(d.value)}`} className="group relative flex flex-1 items-end justify-center outline-none">
-            <div className="w-3/5 max-w-6 rounded-t bg-[#2a78d6] group-hover:bg-[#1c5cab] group-focus:bg-[#1c5cab]" style={{ height: `${(Math.max(0, d.value) / max) * 100}%` }} />
+          <div key={d.month} role="img" aria-label={`${monthLabel(d.month)}: ${format(d.value)}`} className="group relative flex flex-1 items-end justify-center">
+            <div className="w-3/5 max-w-6 rounded-t bg-[#2a78d6] group-hover:bg-[#1c5cab]" style={{ height: `${(Math.max(0, d.value) / max) * 100}%` }} />
             <div
               aria-hidden
-              className={`pointer-events-none absolute top-1 z-10 hidden rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg group-hover:block group-focus:block ${i > 5 ? "right-1/2" : "left-1/2"}`}
+              className={`pointer-events-none absolute top-1 z-10 hidden rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg group-hover:block ${i > 5 ? "right-1/2" : "left-1/2"}`}
             >
               <span className="block text-[#6b6b6b]">{monthLabel(d.month)}</span>
               <span className="font-semibold text-ink tabular-nums">{format(d.value)}</span>

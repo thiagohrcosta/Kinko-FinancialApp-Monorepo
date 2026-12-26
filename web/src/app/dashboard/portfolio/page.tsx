@@ -54,7 +54,7 @@ function Work({ work }: { work: PortfolioOverview["work"] }) {
                     {day(f.follow_up_on)} · {f.body}
                   </span>
                 </div>
-                <CompleteFollowUp id={f.id} />
+                <CompleteFollowUp id={f.id} name={f.client_name} />
               </li>
             ))}
           </ul>

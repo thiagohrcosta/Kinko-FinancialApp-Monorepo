@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { money as exact } from "@/lib/credit-text";
 import { getBankOverview, parsePeriod, type BankOverview } from "@/lib/staff";
 import { bankInsights, compactDollars, dollars, plural, ratio, type Insight } from "@/lib/staff-text";
 import { CardSkeleton } from "../_components/skeleton";
@@ -50,7 +51,7 @@ function CashPanel({ money }: { money: BankOverview["money"] }) {
           ["− Card balances", dollars(money.card_cents)],
           ["− Overdrafts in use", dollars(money.overdraft_cents)],
           ["= Cash held", <strong key="cash">{dollars(money.cash_cents)}</strong>],
-          ["Ledger check", money.ledger_difference_cents === 0 ? <Badge key="ok" tone="good">Adds up to zero</Badge> : <Badge key="off" tone="bad">Off by {dollars(money.ledger_difference_cents)}</Badge>],
+          ["Ledger check", money.ledger_difference_cents === 0 ? <Badge key="ok" tone="good">Adds up to zero</Badge> : <Badge key="off" tone="bad">Off by {exact(money.ledger_difference_cents)}</Badge>],
         ]}
       />
     </Panel>

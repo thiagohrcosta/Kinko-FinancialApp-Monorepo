@@ -216,8 +216,8 @@ function query(params: Record<string, string | number | undefined>) {
   return new URLSearchParams(set.map(([key, value]) => [key, String(value)])).toString();
 }
 
-const client = (id: number, action = "") => `portfolio/clients/${id}${action}`;
 const segment = encodeURIComponent;
+const client = (id: number, action = "") => `portfolio/clients/${segment(id)}${action}`;
 
 // ---- Portfolio: an account manager's clients; every client for a general manager
 
@@ -231,16 +231,16 @@ export function listClients(params: { q?: string; filter?: string; manager_id?: 
 
 type Limits = { card_limit_cents: number; overdraft_limit_cents: number; reason: string };
 
-export const approveClientCredit = (id: number, input: Limits) => send<ClientProfile>("POST", client(id, "/application/approve"), input);
+export const approveClientCredit = (id: number, input: Limits) => send<ClientProfile>("POST", client(id, "/application/approval"), input);
 export const declineClientCredit = (id: number, reason: string) => send<ClientProfile>("POST", client(id, "/application/decline"), { reason });
 export const changeClientLimits = (id: number, input: Limits) => send<ClientProfile>("PATCH", client(id, "/limits"), input);
 export const offerLoan = (id: number, input: { kind: string; amount_cents: number; months: number; purpose: string }) =>
   send<StaffLoan>("POST", client(id, "/loans"), input);
-export const approveLoan = (id: string) => send<StaffLoan>("POST", `portfolio/loans/${segment(id)}/approve`);
+export const approveLoan = (id: string) => send<StaffLoan>("POST", `portfolio/loans/${segment(id)}/approval`);
 export const declineLoan = (id: string, reason: string) => send<StaffLoan>("POST", `portfolio/loans/${segment(id)}/decline`, { reason });
 export const addInteraction = (id: number, input: { kind: string; body: string; follow_up_on?: string; promised_cents?: number }) =>
   send<Interaction>("POST", client(id, "/interactions"), input);
-export const completeFollowUp = (id: number) => send<Interaction>("POST", `portfolio/interactions/${id}/complete`);
+export const completeFollowUp = (id: number) => send<Interaction>("POST", `portfolio/interactions/${segment(id)}/completion`);
 export const requestAccessBlock = (id: number, reason: string) => send<BlockRequest>("POST", client(id, "/access_block_requests"), { reason });
 
 // ---- Management: general managers only
@@ -256,11 +256,11 @@ export const getActivity = (params: { views?: string; before?: string }) =>
 export const listBlockedLogins = () => authFetch<{ data: BlockedLogin[] }>("/api/v1/management/access_blocks");
 
 export const hireManager = (email: string) => send<Named>("POST", "management/staff", { email });
-export const dismissManager = (id: number) => send<Named>("DELETE", `management/staff/${id}`);
+export const dismissManager = (id: number) => send<Named>("DELETE", `management/staff/${segment(id)}`);
 export const assignClients = (clientIds: number[], managerId: number | null) =>
   send<{ assigned: number }>("POST", "management/assignments", { client_ids: clientIds, manager_id: managerId });
 export const blockAccess = (userId: number, reason: string) => send<BlockedLogin>("POST", "management/access_blocks", { user_id: userId, reason });
-export const unblockAccess = (userId: number, reason: string) => send<BlockedLogin>("DELETE", `management/access_blocks/${userId}`, { reason });
-export const approveBlockRequest = (id: string) => send<BlockRequest>("POST", `management/access_block_requests/${segment(id)}/approve`);
+export const unblockAccess = (userId: number, reason: string) => send<BlockedLogin>("DELETE", `management/access_blocks/${segment(userId)}`, { reason });
+export const approveBlockRequest = (id: string) => send<BlockRequest>("POST", `management/access_block_requests/${segment(id)}/approval`);
 export const rejectBlockRequest = (id: string, reason: string) =>
-  send<BlockRequest>("POST", `management/access_block_requests/${segment(id)}/reject`, { reason });
+  send<BlockRequest>("POST", `management/access_block_requests/${segment(id)}/rejection`, { reason });

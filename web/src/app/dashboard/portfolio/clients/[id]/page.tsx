@@ -38,6 +38,7 @@ function Application({ profile }: { profile: ClientProfile }) {
       {can.decide_application && (
         <CreditDecisionForm
           clientId={client.id}
+          name={client.name}
           options={options}
           card={proposal?.card_limit_cents ?? score.suggested_limit_cents}
           overdraft={proposal?.overdraft_limit_cents ?? 0}
@@ -73,7 +74,7 @@ function LoanItem({ loan, canDecide }: { loan: StaffLoan; canDecide: boolean }) 
       </div>
       {canDecide && (
         <div className="mt-3">
-          <LoanDecisionForm loanId={loan.id} />
+          <LoanDecisionForm loanId={loan.id} name={loan.client.name} principal={loan.principal_cents} />
         </div>
       )}
     </li>
@@ -111,7 +112,12 @@ const CONTACTS = { note: "Internal note", call: "Call", email: "Email", meeting:
 function History({ profile }: { profile: ClientProfile }) {
   return (
     <Panel title="Contact history">
-      <InteractionForm clientId={profile.client.id} overdue={Boolean(profile.overdue)} />
+      <InteractionForm key={profile.interactions[0]?.id} clientId={profile.client.id} overdue={Boolean(profile.overdue)} />
+      {profile.interactions.length === 0 && (
+        <div className="mt-4">
+          <Empty>No contact recorded yet.</Empty>
+        </div>
+      )}
       <ul className="mt-4 divide-y divide-black/5 text-sm">
         {profile.interactions.map((i) => (
           <li key={i.id} className="flex items-start justify-between gap-3 py-3">
@@ -127,7 +133,7 @@ function History({ profile }: { profile: ClientProfile }) {
                 </p>
               )}
             </div>
-            {i.follow_up_on && !i.follow_up_done_at && <CompleteFollowUp id={i.id} />}
+            {i.follow_up_on && !i.follow_up_done_at && <CompleteFollowUp id={i.id} name={profile.client.name} />}
           </li>
         ))}
       </ul>

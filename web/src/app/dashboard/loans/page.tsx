@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { money, percent } from "@/lib/credit-text";
 import { listLoans } from "@/lib/loans";
-import { LOAN_KINDS, LOAN_STATUSES } from "@/lib/staff-text";
+import { LOAN_KINDS, customerLoanStatus } from "@/lib/staff-text";
 import { CardSkeleton } from "../_components/skeleton";
 import { Badge, Empty, PageTitle, Panel } from "../_components/staff-ui";
 import { RequestLoanForm } from "./forms";
@@ -23,7 +23,7 @@ async function Loans() {
         ) : (
           <ul className="divide-y divide-black/5">
             {data.map((l) => {
-              const status = LOAN_STATUSES[l.status];
+              const status = customerLoanStatus(l.status);
               return (
                 <li key={l.id}>
                   <Link href={`/dashboard/loans/${l.id}`} className="flex items-start justify-between gap-3 rounded-lg px-1 py-3 text-sm hover:bg-sakura">
@@ -34,7 +34,7 @@ async function Loans() {
                       </span>
                       {l.status === "declined" && l.reason && <span className="block text-xs text-[#6b6b6b]">“{l.reason}”</span>}
                     </span>
-                    <Badge tone={status.tone}>{l.status === "refused" ? "You said no" : l.status === "offered" ? "Your answer needed" : status.label}</Badge>
+                    <Badge tone={status.tone}>{status.label}</Badge>
                   </Link>
                 </li>
               );

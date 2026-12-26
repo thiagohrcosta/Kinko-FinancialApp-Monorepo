@@ -82,7 +82,7 @@ export function maskAmountInput(raw: string): string {
   const dot = cleaned.indexOf(".");
   const intDigits = (dot === -1 ? cleaned : cleaned.slice(0, dot)).replace(/^0+(?=\d)/, "");
   const intPart = (intDigits || "0").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  if (dot === -1) return intDigits ? intPart : "";
+  if (dot === -1) return intPart;
   const decimals = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 2);
   return `${intPart}.${decimals}`;
 }

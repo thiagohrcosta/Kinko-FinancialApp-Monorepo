@@ -69,6 +69,10 @@ the API (`http://backend:3000` inside Docker).
 
 Checks (same as CI): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
+`npm test` runs Vitest and fails below 100% coverage of the areas listed in `vitest.config.mts`. Pages are rendered with a
+fake of the Rails API at the network level (`test/api.ts`), so the tests also prove which addresses are called and with
+what. When you work on an area that is not in the list, test it and add it; never remove one.
+
 With Docker, from the monorepo root: `docker compose up` (web on `:3001`, backend on `:3000`).
 
 Seed users (`bin/rails db:seed` in the backend) use the password `password123`, e.g. `admin@kinko.com`. Staff: `general.manager@kinko.com`

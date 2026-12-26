@@ -1,7 +1,8 @@
 "use server";
 
 import { runAction, text, type FormState } from "@/lib/form-state";
-import { money } from "@/lib/credit-text";
+import { LOAN_FIELDS_INVALID, money } from "@/lib/credit-text";
+import { NO_DECISION, parseDecision } from "@/lib/decision";
 import { parseAmountToCents } from "@/lib/format";
 import {
   addInteraction, approveClientCredit, approveLoan, changeClientLimits, completeFollowUp, declineClientCredit, declineLoan, offerLoan, requestAccessBlock,
@@ -9,28 +10,40 @@ import {
 
 // Rails checks the role, the portfolio and the authority on every one of these.
 
-const limits = (formData: FormData) => ({
-  card_limit_cents: Number(formData.get("card_limit_cents")),
-  overdraft_limit_cents: Number(formData.get("overdraft_limit_cents")),
-  reason: text(formData, "reason"),
-});
+const cents = (formData: FormData, name: string) => (text(formData, name) === "" ? NaN : Number(formData.get(name)));
+
+/** Null when a limit is missing: sent as 0, it would take the client's credit away. */
+function parseLimits(formData: FormData) {
+  const card_limit_cents = cents(formData, "card_limit_cents");
+  const overdraft_limit_cents = cents(formData, "overdraft_limit_cents");
+  if (!Number.isInteger(card_limit_cents) || !Number.isInteger(overdraft_limit_cents)) return null;
+  return { card_limit_cents, overdraft_limit_cents, reason: text(formData, "reason") };
+}
+
+const NO_LIMITS = { status: "error", error: "Choose both limits." } as const;
 
 export async function decideCreditAction(clientId: number, _prev: FormState, formData: FormData): Promise<FormState> {
-  if (formData.get("decision") === "decline") {
+  const decision = parseDecision(formData);
+  if (!decision) return NO_DECISION;
+  if (decision === "decline") {
     return runAction(async () => {
       await declineClientCredit(clientId, text(formData, "reason"));
       return "Request declined.";
     });
   }
+  const limits = parseLimits(formData);
+  if (!limits) return NO_LIMITS;
   return runAction(async () => {
-    const { application } = await approveClientCredit(clientId, limits(formData));
+    const { application } = await approveClientCredit(clientId, limits);
     return application?.escalation ? "Above your authority: sent to the general manager." : "Approved. The client can use the card now.";
   });
 }
 
 export async function changeLimitsAction(clientId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const limits = parseLimits(formData);
+  if (!limits) return NO_LIMITS;
   return runAction(async () => {
-    await changeClientLimits(clientId, limits(formData));
+    await changeClientLimits(clientId, limits);
     return "Limits changed.";
   });
 }
@@ -41,13 +54,15 @@ export async function offerLoanAction(clientId: number, _prev: FormState, formDa
   return runAction(async () => {
     const loan = await offerLoan(clientId, { kind: text(formData, "kind"), amount_cents: amount, months: Number(formData.get("months")), purpose: text(formData, "purpose") });
     if (loan.status === "pending_approval") return "Above your authority: sent to the general manager.";
-    return `Offer sent: ${loan.months} x ${money(loan.installment_cents)}. The client has 7 days to accept.`;
-  });
+    return `Offer sent: ${loan.months} x ${money(loan.installment_cents)}. The client sees it now.`;
+  }, { parameter_invalid: LOAN_FIELDS_INVALID });
 }
 
 export async function decideLoanAction(loanId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const decision = parseDecision(formData);
+  if (!decision) return NO_DECISION;
   return runAction(async () => {
-    if (formData.get("decision") === "decline") {
+    if (decision === "decline") {
       await declineLoan(loanId, text(formData, "reason"));
       return "Loan declined.";
     }

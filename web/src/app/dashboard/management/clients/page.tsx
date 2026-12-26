@@ -14,9 +14,9 @@ const PATH = "/dashboard/management/clients";
 
 async function Clients({ searchParams }: { searchParams: PageProps<"/dashboard/management/clients">["searchParams"] }) {
   const params = parseListParams(await searchParams);
-  // Staff first: it answers 404 to an account manager, who has their own list.
-  const { managers } = await getStaff(30).catch(notFoundForOthers);
-  const list = await listClients(params);
+  // getStaff answers 404 to an account manager, who has their own list.
+  const [staff, list] = await Promise.all([getStaff(30), listClients(params)]).catch(notFoundForOthers);
+  const managers = staff.managers.map(({ id, name }) => ({ id, name }));
   const manager = managers.find((m) => String(m.id) === params.manager_id);
   return (
     <div className="space-y-4">

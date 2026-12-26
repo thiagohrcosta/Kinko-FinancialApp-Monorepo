@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { getTransactions, type Transaction } from "@/lib/kinko";
 import { dayKey, formatCurrency, formatDayHeading, formatTime, monthKey, monthLabel, shiftMonth } from "@/lib/format";
@@ -27,7 +28,8 @@ function groupByDay(transactions: Transaction[]) {
 }
 
 async function Statement({ searchParams }: { searchParams: PageProps<"/dashboard/statement">["searchParams"] }) {
-  const params = await searchParams; // dynamic access before reading the clock
+  const params = await searchParams;
+  await connection(); // the clock is only read for a real request, never while prerendering
   const current = monthKey(new Date());
   const month = parseMonth(params.month, current);
   const transactions = await getTransactions(month);

@@ -1,9 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
-import type { FormState } from "@/lib/form-state";
-import { keepFields } from "@/lib/keep-fields";
-import { ActionForm, Feedback, ReasonField } from "../_components/staff-forms";
+import { useState } from "react";
+import { ActionForm, DecisionForm, ReasonField } from "../_components/staff-forms";
 import { assignAction, blockAction, decideBlockAction, dismissAction, hireAction, unblockAction } from "./actions";
 
 export function HireForm() {
@@ -21,13 +19,31 @@ export function HireForm() {
 
 export function DismissForm({ id, name, clients }: { id: number; name: string; clients: number }) {
   const question = `Remove ${name} as account manager?${clients > 0 ? ` ${clients} clients will be left without one.` : ""}`;
-  return <ActionForm action={dismissAction.bind(null, id)} button="Dismiss" tone="outline" question={question} className="space-y-2" />;
+  return <ActionForm action={dismissAction.bind(null, id)} button="Dismiss" label={`Dismiss ${name}`} tone="outline" question={question} className="space-y-2" />;
 }
 
 /** Wraps the client table: its checkboxes are this form's fields. */
 export function AssignForm({ managers, children }: { managers: { id: number; name: string }[]; children: React.ReactNode }) {
+  // A new key empties the form: a client still ticked would move again with the next assignment.
+  const [round, setRound] = useState(0);
+  const question = (data: FormData) => {
+    const count = data.getAll("client_ids").length;
+    const manager = data.get("manager_id");
+    if (count === 0 || manager === null) return null;
+    const clients = `${count} ${count === 1 ? "client" : "clients"}`;
+    return manager === "none" ? `Leave ${clients} without a manager?` : `Assign ${clients} to ${managers.find((m) => String(m.id) === manager)?.name}?`;
+  };
   return (
-    <ActionForm action={assignAction} button="Assign selected">
+    <ActionForm
+      key={round}
+      action={async (prev, data) => {
+        const next = await assignAction(prev, data);
+        if (next.status === "done") setRound((r) => r + 1);
+        return next;
+      }}
+      button="Assign selected"
+      question={question}
+    >
       {children}
       <div className="max-w-xs border-t border-black/5 pt-3">
         <label htmlFor="assign-manager" className="field-label">
@@ -65,26 +81,16 @@ export function UnblockAccessForm({ userId }: { userId: number }) {
   );
 }
 
-export function BlockRequestForm({ id }: { id: string }) {
-  const [state, formAction, pending] = useActionState<FormState, FormData>(decideBlockAction.bind(null, id), { status: "idle" });
-  const question = (data: FormData) => (data.get("decision") === "decline" ? "Reject this request?" : "Block this login? Open sessions end now.");
+export function BlockRequestForm({ id, name }: { id: string; name: string }) {
   return (
-    <form onSubmit={keepFields(formAction, question)} className="space-y-3">
-      <div>
-        <label htmlFor={`request-${id}`} className="field-label">
-          Reason <span className="font-normal text-[#6b6b6b]">(required to reject)</span>
-        </label>
-        <textarea id={`request-${id}`} name="reason" rows={2} maxLength={500} className="field" />
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" name="decision" value="approve" disabled={pending} className="btn-kinko h-11! rounded-xl! text-sm!">
-          Block login
-        </button>
-        <button type="submit" name="decision" value="decline" disabled={pending} className="btn-outline disabled:opacity-60">
-          Reject
-        </button>
-      </div>
-      <Feedback state={state} />
-    </form>
+    <DecisionForm
+      action={decideBlockAction.bind(null, id)}
+      id={`request-${id}`}
+      subject={`the login of ${name}`}
+      approve="Block"
+      decline="Don't block"
+      warning=" Open sessions end now."
+      reasonLabel="Reason (required not to block)"
+    />
   );
 }

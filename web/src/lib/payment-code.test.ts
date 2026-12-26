@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { formatPaymentCode, normalizePaymentCode } from "./payment-code.ts";
 
@@ -23,4 +23,8 @@ test("normalizePaymentCode rejects the wrong shape", () => {
 
 test("formatPaymentCode groups by 4", () => {
   assert.equal(formatPaymentCode(CODE), "KNK1 89Z1 N3XG HP23 ADCX RXP4 HP9G");
+});
+
+test("an empty code stays empty", () => {
+  assert.equal(formatPaymentCode(""), "");
 });

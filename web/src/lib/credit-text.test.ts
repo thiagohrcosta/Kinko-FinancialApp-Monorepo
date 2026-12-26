@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { clock, day, installmentsText, interestText, lateInvoiceText, ordinal, overdraftText, planLabel, secondsUntil } from "./credit-text.ts";
 

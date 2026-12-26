@@ -1,5 +1,6 @@
 "use server";
 
+import { NO_DECISION, parseDecision } from "@/lib/decision";
 import { runAction, text, type FormState } from "@/lib/form-state";
 import { approveBlockRequest, assignClients, blockAccess, dismissManager, hireManager, rejectBlockRequest, unblockAccess } from "@/lib/staff";
 import { plural } from "@/lib/staff-text";
@@ -10,7 +11,7 @@ export async function hireAction(_prev: FormState, formData: FormData): Promise<
   return runAction(
     async () => {
       const person = await hireManager(text(formData, "email"));
-      return `${person.name} is now an account manager. Assign clients to them next.`;
+      return `${person.name} is now an account manager. They see the new menu when they log in again. Assign clients to them next.`;
     },
     { resource_missing: "No Kinko user has this email. They need to sign up first." },
   );
@@ -50,8 +51,10 @@ export async function unblockAction(userId: number, _prev: FormState, formData: 
 }
 
 export async function decideBlockAction(requestId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const decision = parseDecision(formData);
+  if (!decision) return NO_DECISION;
   return runAction(async () => {
-    if (formData.get("decision") === "decline") {
+    if (decision === "decline") {
       await rejectBlockRequest(requestId, text(formData, "reason"));
       return "Request rejected.";
     }

@@ -7,7 +7,8 @@ export type FormState = { status: "idle" } | { status: "error"; error: string } 
 
 /**
  * Runs a change, refreshes the page and returns what the form shows. Rails'
- * messages for 4xx are written for people; anything else gets a generic one.
+ * messages for 4xx are written for people, except `parameter_invalid`, which
+ * names API fields: pass a message for it when the person can cause it.
  */
 export async function runAction(change: () => Promise<string>, messages: Record<string, string> = {}): Promise<FormState> {
   try {
