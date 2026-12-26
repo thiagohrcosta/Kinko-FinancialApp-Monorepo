@@ -12,33 +12,15 @@ import {
   type PaymentResult,
 } from '@/services/payment-requests';
 import { formatPaymentCode, normalizePaymentCode } from '@/utils/payment-code';
-import Header from '../components/header';
-
-const KINKO_RED = '#d01c1c';
-
-function money(cents: number, currency: string) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
-}
-
-function expiry(iso: string) {
-  return `${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(iso))} UTC`;
-}
+import Header from '@/components/header';
+import { KINKO_RED, Row } from '@/components/ui/form';
+import { dayAndTime } from '@/utils/dates';
+import { money } from '@/utils/money';
 
 type Step =
   | { kind: 'enter' }
   | { kind: 'preview'; preview: PaymentPreview }
   | { kind: 'paid'; result: PaymentResult };
-
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, mono && styles.mono]} selectable>
-        {value}
-      </Text>
-    </View>
-  );
-}
 
 export default function PayScreen() {
   const router = useRouter();
@@ -123,7 +105,7 @@ export default function PayScreen() {
           <Row label="Payee account" value={preview.merchant.account_uuid} mono />
           <Row label="Debited from" value={preview.payer.account_uuid} mono />
           <Row label="Your balance" value={money(preview.payer.balance_cents, preview.currency)} />
-          <Row label="Expires" value={expiry(preview.expires_at)} />
+          <Row label="Expires" value={dayAndTime(preview.expires_at)} />
           <Row label="Code" value={formatPaymentCode(preview.code)} mono />
         </View>
         {blocker ? (
@@ -224,10 +206,6 @@ const styles = StyleSheet.create({
   merchant: { fontWeight: '700', fontSize: 15 },
   sector: { color: '#9ca3af', fontSize: 12, textTransform: 'capitalize' },
   rows: { borderTopWidth: 1, borderTopColor: '#f3f4f6' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
-  rowLabel: { color: '#6b7280', fontSize: 13 },
-  rowValue: { flex: 1, textAlign: 'right', fontSize: 13, fontWeight: '600' },
-  mono: { fontFamily: 'monospace', fontWeight: '400', fontSize: 11 },
   title: { fontSize: 18, fontWeight: 'bold', marginTop: 8 },
   small: { fontSize: 11, color: '#9ca3af', marginVertical: 8, textAlign: 'center' },
   successIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#dcfce7', alignItems: 'center', justifyContent: 'center' },

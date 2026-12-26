@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from "react";
-import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator, Pressable } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { StyleSheet, View, Text, TouchableOpacity, Pressable, useWindowDimensions } from "react-native";
 import {
   Canvas,
   Path,
@@ -10,59 +10,35 @@ import {
 import * as d3 from "d3-shape";
 import { scaleLinear } from "d3-scale";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
-import { getInsights, type InsightRange } from "@/services/get-insights";
+import { LoadState } from "@/components/ui/form";
+import { useFocusedData } from "@/hooks/use-focused-data";
+import { dayOfMonth, shortDay } from "@/utils/dates";
+import { getInsights, type InsightRange, type InsightsResponse } from "@/services/get-insights";
+
+const NO_DATA: InsightsResponse = { dates: [], income: [], expenses: [] };
 
 export default function InsightChart() {
   const [range, setRange] = useState<InsightRange>("7D");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [dates, setDates] = useState<string[]>([]);
-  const [income, setIncome] = useState<number[]>([]);
-  const [expenses, setExpenses] = useState<number[]>([]);
+  const { data, error, reload } = useFocusedData(useCallback(() => getInsights(range), [range]));
+  const { dates, income, expenses } = data ?? NO_DATA;
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
+  function changeRange(next: InsightRange) {
     setActiveIndex(null);
+    setRange(next);
+  }
 
-    getInsights(range)
-      .then((data) => {
-        if (cancelled) return;
-        setDates(data.dates);
-        setIncome(data.income);
-        setExpenses(data.expenses);
-      })
-      .catch((error) => {
-        console.log("Erro ao buscar insights", error);
-        if (cancelled) return;
-        setDates([]);
-        setIncome([]);
-        setExpenses([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [range]);
-
-  const width = 340;
+  // The card has 20 points of margin and 20 of padding on each side.
+  const width = Math.min(useWindowDimensions().width, 600) - 80;
   const height = 200;
   const padding = 35;
 
-  const hasData = income.length > 1 && expenses.length > 1;
+  const hasData = income.length > 1 && [...income, ...expenses].some((value) => value > 0);
 
   const { yScale, ticks } = useMemo(() => {
     const allValues = [...income, ...expenses];
-    const rawMin = Math.min(0, ...allValues);
-    const rawMax = Math.max(1, ...allValues);
-
-    const scale = scaleLinear().domain([rawMin, rawMax]).nice(5);
-    let [niceMin, niceMax] = scale.domain();
-    if (niceMin === niceMax) niceMax = niceMin + 1;
+    const scale = scaleLinear().domain([0, Math.max(1, ...allValues)]).nice(5);
+    const [niceMin, niceMax] = scale.domain();
     const generatedTicks = scale.ticks(4);
 
     const yScale = (value: number) => {
@@ -83,9 +59,9 @@ export default function InsightChart() {
       .line<number>()
       .x((_, i) => xScale(i, data.length))
       .y((d) => yScale(d))
-      .curve(d3.curveCatmullRom.alpha(0.5));
+      .curve(d3.curveMonotoneX);
 
-    return Skia.Path.MakeFromSVGString(line(data) ?? "") ?? Skia.Path.Make();
+    return Skia.Path.MakeFromSVGString(line(data) ?? "")!;
   };
 
   const createArea = (data: number[]) => {
@@ -94,10 +70,13 @@ export default function InsightChart() {
       .x((_, i) => xScale(i, data.length))
       .y0(height - padding)
       .y1((d) => yScale(d))
-      .curve(d3.curveCatmullRom.alpha(0.5));
+      .curve(d3.curveMonotoneX);
 
-    return Skia.Path.MakeFromSVGString(area(data) ?? "") ?? Skia.Path.Make();
+    return Skia.Path.MakeFromSVGString(area(data) ?? "")!;
   };
+
+  // Thirty numbers don't fit under the chart.
+  const labelEvery = Math.ceil(dates.length / 14);
 
   const incomeLine = createLine(income);
   const expensesLine = createLine(expenses);
@@ -105,31 +84,19 @@ export default function InsightChart() {
   const expensesArea = createArea(expenses);
 
   // Tap: select a point and keep it selected after lifting the finger.
-  // Pan: dragging across the chart moves the selection live.
+  // Pan: dragging across the chart moves the selection live; up or down scrolls the page.
   // Neither clears on release — the tooltip stays until the user taps
   // outside the chart (see the Pressable wrapping the card below) or
   // switches the date range.
-  const tapGesture = Gesture.Tap().onEnd((e) => {
-    const relativeX = e.x - padding;
+  const select = (x: number) => {
     const step = (width - padding * 2) / (income.length - 1);
-    const index = Math.round(relativeX / step);
-
-    if (index >= 0 && index < income.length) {
-      runOnJS(setActiveIndex)(index);
-    }
-  });
-
-  const panGesture = Gesture.Pan().onUpdate((e) => {
-    const relativeX = e.x - padding;
-    const step = (width - padding * 2) / (income.length - 1);
-    const index = Math.round(relativeX / step);
-
-    if (index >= 0 && index < income.length) {
-      runOnJS(setActiveIndex)(index);
-    }
-  });
-
-  const gesture = Gesture.Race(panGesture, tapGesture);
+    const index = Math.round((x - padding) / step);
+    if (index >= 0 && index < income.length) setActiveIndex(index);
+  };
+  const gesture = Gesture.Race(
+    Gesture.Pan().activeOffsetX([-10, 10]).failOffsetY([-10, 10]).runOnJS(true).withTestId("chart-pan").onUpdate((e) => select(e.x)),
+    Gesture.Tap().runOnJS(true).withTestId("chart-tap").onEnd((e) => select(e.x))
+  );
 
   const formatCurrency = (value: number) => {
     if (value >= 1000000) return `$${(value / 1000000).toFixed(1)}M`;
@@ -139,6 +106,8 @@ export default function InsightChart() {
 
   return (
     <Pressable
+      // Otherwise a screen reader sees one big button and can't reach the ones inside.
+      accessible={false}
       style={styles.card}
       onPress={() => setActiveIndex(null)}
     >
@@ -148,7 +117,9 @@ export default function InsightChart() {
           {(["7D", "14D", "30D"] as const).map((r) => (
             <TouchableOpacity
               key={r}
-              onPress={() => setRange(r)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: range === r }}
+              onPress={() => changeRange(r)}
               style={[
                 styles.filterBtn,
                 range === r && styles.activeFilter,
@@ -172,9 +143,9 @@ export default function InsightChart() {
         <Text style={{ color: "#FF3B30" }}>● Expenses</Text>
       </View>
 
-      {loading ? (
-        <View style={[styles.centered, { height }]}>
-          <ActivityIndicator color="#FF3B30" />
+      {data === null ? (
+        <View style={[styles.stretched, { height }]}>
+          <LoadState error={error} onRetry={reload} />
         </View>
       ) : !hasData ? (
         <View style={[styles.centered, { height }]}>
@@ -235,26 +206,21 @@ export default function InsightChart() {
           </Canvas>
 
           {/* Y Axis RIGHT */}
-          <View style={[styles.yAxis, { height }]}>
-            {ticks
-              .slice()
-              .reverse()
-              .map((t, i) => (
-                <Text key={i} style={styles.yLabel}>
-                  {formatCurrency(t)}
-                </Text>
-              ))}
-          </View>
+          {ticks.map((tick) => (
+            <Text key={tick} style={[styles.yLabel, { top: yScale(tick) - 7, left: width - padding + 4 }]}>
+              {formatCurrency(tick)}
+            </Text>
+          ))}
 
           {activeIndex !== null && (
             <View
               style={[
                 styles.tooltip,
-                { left: xScale(activeIndex, income.length) - 60 },
+                { left: Math.min(Math.max(xScale(activeIndex, income.length) - 60, 0), width - 120) },
               ]}
             >
               <Text style={styles.tooltipText}>
-                {formatDayLabel(dates[activeIndex])}
+                {shortDay(dates[activeIndex])}
               </Text>
               <Text style={{ color: "#57A773" }}>
                 Income: {formatCurrency(income[activeIndex])}
@@ -268,11 +234,11 @@ export default function InsightChart() {
       </GestureDetector>
       )}
 
-      {hasData && !loading && (
+      {hasData && (
         <View style={styles.daysRow}>
           {dates.map((d, i) => (
-            <Text key={i} style={styles.dayText}>
-              {new Date(d).getDate()}
+            <Text key={i} style={[styles.dayText, { left: xScale(i, dates.length) - 10 }]}>
+              {i % labelEvery === 0 ? dayOfMonth(d) : ""}
             </Text>
           ))}
         </View>
@@ -281,15 +247,10 @@ export default function InsightChart() {
   );
 }
 
-function formatDayLabel(isoDate: string) {
-  if (!isoDate) return "";
-  return new Date(isoDate).toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-  });
-}
-
 const styles = StyleSheet.create({
+  stretched: {
+    justifyContent: "center",
+  },
   centered: {
     alignItems: "center",
     justifyContent: "center",
@@ -342,25 +303,18 @@ const styles = StyleSheet.create({
     gap: 16,
     marginVertical: 10,
   },
-  yAxis: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    justifyContent: "space-between",
-    alignItems: "flex-end",
-    paddingRight: 5,
-  },
   yLabel: {
+    position: "absolute",
     fontSize: 10,
     color: "#888",
   },
   daysRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 8,
-    paddingHorizontal: 35,
+    height: 14,
   },
   dayText: {
+    position: "absolute",
+    width: 20,
+    textAlign: "center",
     fontSize: 10,
     color: "#888",
   },

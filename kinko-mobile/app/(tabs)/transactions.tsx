@@ -1,359 +1,137 @@
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, ActivityIndicator, FlatList } from 'react-native';
-import { useState, useEffect } from 'react';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { getTransactions, Transaction } from '@/services/get-transactions';
-import formatCurrency from '@/app/utils/currency-formatter';
+import { useCallback, useState, type ComponentProps } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-type FilterType = 'all' | 'income' | 'expenses';
+import { LoadState, Message } from '@/components/ui/form';
+import { useFocusedData } from '@/hooks/use-focused-data';
+import { useOnReturn } from '@/hooks/use-on-return';
+import { getTransactions, type Transaction } from '@/services/get-transactions';
+import { addMonths, currentMonth, dayHeading, monthLabel, time } from '@/utils/dates';
+import { money } from '@/utils/money';
+import { getIconForTransaction, getTransactionTitle } from '@/utils/transactions';
 
-const iconMap: { [key: string]: string } = {
-  // Transfer and payment related
-  'transferred to': 'send',
-  'sent to': 'send',
-  'transfer to': 'send',
-  'received from': 'call-received',
-  'received': 'call-received',
-  'deposit from': 'account-balance-wallet',
-  'card payment': 'credit-card',
-  'transfer': 'swap-horiz',
-  'sent': 'send',
-  'payment': 'credit-card',
-  'withdrawal': 'money-off',
+const FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'credit', label: 'Income' },
+  { key: 'debit', label: 'Expenses' },
+] as const;
 
-  // Entertainment
-  netflix: 'play-circle',
-  spotify: 'music-note',
-  hulu: 'play-circle',
-  disney: 'play-circle',
+type Filter = (typeof FILTERS)[number]['key'];
 
-  // Food & Dining
-  coffee: 'local-cafe',
-  cafe: 'local-cafe',
-  bartender: 'local-cafe',
-  restaurant: 'restaurant',
-  food: 'fastfood',
-  pizza: 'fastfood',
-  burger: 'fastfood',
-  sushi: 'restaurant',
-
-  // Transportation
-  uber: 'directions-car',
-  lyft: 'directions-car',
-  taxi: 'directions-car',
-  gas: 'local-gas-station',
-  parking: 'local-parking',
-  bus: 'directions-bus',
-
-  // Shopping
-  amazon: 'shopping-bag',
-  apple: 'shopping-bag',
-  target: 'shopping-bag',
-  grocery: 'shopping-cart',
-  supermarket: 'shopping-cart',
-  walmart: 'shopping-cart',
-  costco: 'shopping-cart',
-
-  // Utilities
-  salary: 'attach-money',
-  income: 'attach-money',
-  deposit: 'account-balance-wallet',
-  bill: 'receipt',
-  rent: 'apartment',
-  phone: 'phone',
-  internet: 'router',
-  electricity: 'flash-on',
-  water: 'opacity',
-
-  // Health & Fitness
-  gym: 'fitness-center',
-  peloton: 'fitness-center',
-  hospital: 'local-hospital',
-  pharmacy: 'local-pharmacy',
-  doctor: 'local-hospital',
-
-  // Education
-  education: 'school',
-  tuition: 'school',
-  course: 'school',
-};
-
-const sectorIconMap: { [key: string]: string } = {
-  'food & beverage': 'restaurant',
-  retail: 'storefront',
-  automotive: 'directions-car',
-  logistics: 'local-shipping',
-  technology: 'memory',
-  healthcare: 'local-hospital',
-  'professional services': 'business-center',
-  hospitality: 'hotel',
-  education: 'school',
-  construction: 'construction',
-};
-
-function getIconForDescription(description: string): string {
-  const lowercase = description.toLowerCase();
-
-  // Verificar primeiro as chaves mais específicas (multi-word)
-  const multiWordKeys = Object.keys(iconMap).filter(k => k.includes(' '));
-  for (const keyword of multiWordKeys.sort((a, b) => b.length - a.length)) {
-    if (lowercase.includes(keyword)) {
-      return iconMap[keyword];
-    }
+function groupByDay(transactions: Transaction[]) {
+  const days = new Map<string, Transaction[]>();
+  for (const transaction of transactions) {
+    const heading = dayHeading(transaction.created_at);
+    const day = days.get(heading);
+    if (day) day.push(transaction);
+    else days.set(heading, [transaction]);
   }
-
-  // Depois verificar as chaves de uma palavra
-  for (const [keyword, icon] of Object.entries(iconMap)) {
-    if (!keyword.includes(' ') && lowercase.includes(keyword)) {
-      return icon;
-    }
-  }
-
-  return 'receipt-long';
+  return [...days];
 }
 
-function getIconForTransaction(txn: Transaction): string {
-  if (txn.counterparty_type === 'individual') {
-    return 'person';
-  }
-
-  if (txn.counterparty_type === 'business') {
-    const sector = txn.counterparty_sector?.toLowerCase() || '';
-    if (sectorIconMap[sector]) {
-      return sectorIconMap[sector];
-    }
-  }
-
-  return getIconForDescription(txn.description);
+function Item({ transaction }: { transaction: Transaction }) {
+  const isCredit = transaction.entry_type === 'credit';
+  const color = isCredit ? '#16a34a' : '#dc2626';
+  return (
+    <View style={styles.transactionItem}>
+      <View style={styles.transactionLeft}>
+        <View style={[styles.iconCircle, { backgroundColor: `${color}20` }]}>
+          <MaterialIcons name={getIconForTransaction(transaction) as ComponentProps<typeof MaterialIcons>['name']} size={22} color={color} />
+        </View>
+        <View style={styles.transactionText}>
+          <Text style={styles.transactionName} numberOfLines={2}>
+            {getTransactionTitle(transaction)}
+          </Text>
+          <Text style={styles.transactionDate}>{time(transaction.created_at)} UTC</Text>
+        </View>
+      </View>
+      <Text style={[styles.transactionAmount, { color }]}>
+        {isCredit ? '+' : '-'}
+        {money(transaction.amount_cents, transaction.currency)}
+      </Text>
+    </View>
+  );
 }
 
-// The backend writes the full description ("Transfer to Ana", "Payment to Acme
-// Store: Order #1001", "Refund from Acme Store: …"), the same text the web app
-// shows, so both apps read the same. The counterparty label is only a fallback.
-function getTransactionTitle(txn: Transaction): string {
-  if (txn.description?.trim()) {
-    return txn.description;
+function List({ transactions, filter }: { transactions: Transaction[]; filter: Filter }) {
+  const shown = filter === 'all' ? transactions : transactions.filter((t) => t.entry_type === filter);
+  if (shown.length === 0) {
+    return (
+      <View style={styles.centerContainer}>
+        <MaterialIcons name="receipt-long" size={48} color="#ccc" />
+        <Text style={styles.emptyText}>No transactions this month</Text>
+      </View>
+    );
   }
-
-  if (txn.counterparty_name) {
-    if (txn.entry_type === 'credit') {
-      return `Received from ${txn.counterparty_name}`;
-    }
-    return `Transfer to ${txn.counterparty_name}`;
-  }
-
-  return 'Transaction';
-}
-
-function truncateText(value: string, maxLength = 34): string {
-  if (value.length <= maxLength) {
-    return value;
-  }
-
-  return `${value.slice(0, maxLength - 1)}...`;
+  return groupByDay(shown).map(([heading, items]) => (
+    <View key={heading}>
+      <Text style={styles.dateLabel}>{heading}</Text>
+      {items.map((t) => (
+        <Item key={t.id} transaction={t} />
+      ))}
+    </View>
+  ));
 }
 
 export default function TransactionsScreen() {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [monthOffset, setMonthOffset] = useState(0);
-  const [filter, setFilter] = useState<FilterType>('all');
-
-  const currentMonth = new Date();
-  const displayMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + monthOffset, 1);
-  const monthLabel = displayMonth.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-
-  async function fetchTransactions() {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await getTransactions(monthOffset);
-      setTransactions(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error loading transactions');
-      console.error('Error fetching transactions:', err);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    fetchTransactions();
-  }, [monthOffset]);
-
-  const filteredTransactions = transactions.filter((txn) => {
-    if (filter === 'income') return txn.entry_type === 'credit';
-    if (filter === 'expenses') return txn.entry_type === 'debit';
-    return true;
-  });
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    if (
-      date.getDate() === today.getDate() &&
-      date.getMonth() === today.getMonth() &&
-      date.getFullYear() === today.getFullYear()
-    ) {
-      return 'Today';
-    }
-
-    if (
-      date.getDate() === yesterday.getDate() &&
-      date.getMonth() === yesterday.getMonth() &&
-      date.getFullYear() === yesterday.getFullYear()
-    ) {
-      return 'Yesterday';
-    }
-
-    return date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-  };
-
-  const groupTransactionsByDate = (txns: Transaction[]) => {
-    const grouped: { [key: string]: Transaction[] } = {};
-
-    txns.forEach((txn) => {
-      const label = formatDate(txn.created_at);
-      if (!grouped[label]) {
-        grouped[label] = [];
-      }
-      grouped[label].push(txn);
-    });
-
-    return grouped;
-  };
-
-  const groupedTransactions = groupTransactionsByDate(filteredTransactions);
-  const dates = Object.keys(groupedTransactions);
-
-  const renderTransaction = (txn: Transaction) => {
-    const isCredit = txn.entry_type === 'credit';
-    const color = isCredit ? '#16a34a' : '#dc2626';
-    const sign = isCredit ? '+' : '-';
-    const icon = getIconForTransaction(txn);
-    const title = truncateText(getTransactionTitle(txn));
-
-    return (
-      <View key={txn.id} style={styles.transactionItem}>
-        <View style={styles.transactionLeft}>
-          <View style={[styles.iconCircle, { backgroundColor: `${color}20` }]}>
-            <MaterialIcons
-              name={icon as any}
-              size={22}
-              color={color}
-            />
-          </View>
-          <View>
-            <Text style={styles.transactionName} numberOfLines={1} ellipsizeMode="tail">{title}</Text>
-            <Text style={styles.transactionDate}>
-              {new Date(txn.created_at).toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true,
-              })}
-            </Text>
-          </View>
-        </View>
-        <Text style={[styles.transactionAmount, { color }]}>
-          {sign}{formatCurrency(txn.amount_cents / 100)}
-        </Text>
-      </View>
-    );
-  };
+  const { top } = useSafeAreaInsets();
+  // The app can stay open across the end of a month, so today is read again on every return.
+  const [current, setCurrent] = useState(currentMonth);
+  const [chosen, setChosen] = useState<string | null>(null);
+  useOnReturn(useCallback(() => setCurrent(currentMonth()), []));
+  const [filter, setFilter] = useState<Filter>('all');
+  const month = chosen ?? current;
+  const { data, error, reload } = useFocusedData(useCallback(() => getTransactions(month), [month]));
+  const isCurrent = month === current;
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Statement</Text>
+      <View style={[styles.header, { paddingTop: top + 16 }]}>
+        <Text accessibilityRole="header" style={styles.headerTitle}>
+          Statement
+        </Text>
       </View>
 
-      {/* Filter Tabs */}
       <View style={styles.filterTabs}>
-        <TouchableOpacity
-          style={[styles.filterTab, filter === 'all' && styles.filterTabActive]}
-          onPress={() => setFilter('all')}
-        >
-          <Text style={[styles.filterTabText, filter === 'all' && styles.filterTabTextActive]}>
-            All
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.filterTab, filter === 'income' && styles.filterTabActive]}
-          onPress={() => setFilter('income')}
-        >
-          <Text style={[styles.filterTabText, filter === 'income' && styles.filterTabTextActive]}>
-            Income
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.filterTab, filter === 'expenses' && styles.filterTabActive]}
-          onPress={() => setFilter('expenses')}
-        >
-          <Text style={[styles.filterTabText, filter === 'expenses' && styles.filterTabTextActive]}>
-            Expenses
-          </Text>
-        </TouchableOpacity>
+        {FILTERS.map(({ key, label }) => (
+          <TouchableOpacity
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: filter === key }}
+            style={[styles.filterTab, filter === key && styles.filterTabActive]}
+            onPress={() => setFilter(key)}>
+            <Text style={[styles.filterTabText, filter === key && styles.filterTabTextActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
-      {/* Month Navigation */}
       <View style={styles.monthNavigation}>
-        <TouchableOpacity
-          onPress={() => setMonthOffset(monthOffset - 1)}
-          style={styles.navButton}
-        >
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => setChosen(addMonths(month, -1))} style={styles.navButton}>
           <MaterialIcons name="chevron-left" size={24} color="#666" />
         </TouchableOpacity>
-
-        <Text style={styles.monthLabel}>{monthLabel}</Text>
-
+        <Text style={styles.monthLabel}>{monthLabel(month)}</Text>
         <TouchableOpacity
-          onPress={() => setMonthOffset(monthOffset + 1)}
-          disabled={monthOffset >= 0}
-          style={[styles.navButton, monthOffset >= 0 && styles.navButtonDisabled]}
-        >
-          <MaterialIcons
-            name="chevron-right"
-            size={24}
-            color={monthOffset >= 0 ? '#ccc' : '#666'}
-          />
+          accessibilityRole="button"
+          accessibilityLabel="Next month"
+          accessibilityState={{ disabled: isCurrent }}
+          onPress={() => setChosen(addMonths(month, 1) === current ? null : addMonths(month, 1))}
+          disabled={isCurrent}
+          style={[styles.navButton, isCurrent && styles.navButtonDisabled]}>
+          <MaterialIcons name="chevron-right" size={24} color={isCurrent ? '#ccc' : '#666'} />
         </TouchableOpacity>
       </View>
 
-      {/* Transactions List */}
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#d01c1c" />
-        </View>
-      ) : error ? (
-        <View style={styles.centerContainer}>
-          <MaterialIcons name="error-outline" size={48} color="#dc2626" />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : filteredTransactions.length === 0 ? (
-        <View style={styles.centerContainer}>
-          <MaterialIcons name="receipt-long" size={48} color="#ccc" />
-          <Text style={styles.emptyText}>No transactions this month</Text>
-        </View>
-      ) : filteredTransactions.length === 0 ? (
-        <View style={styles.centerContainer}>
-          <MaterialIcons name="receipt-long" size={48} color="#ccc" />
-          <Text style={styles.emptyText}>No transactions this month</Text>
-        </View>
-      ) : (
-        <ScrollView style={styles.transactionsList} showsVerticalScrollIndicator={false}>
-          {dates.map((date) => (
-            <View key={date}>
-              <Text style={styles.dateLabel}>{date}</Text>
-              {groupedTransactions[date].map(renderTransaction)}
-            </View>
-          ))}
-          <View style={styles.bottomPadding} />
-        </ScrollView>
-      )}
+      <ScrollView style={styles.transactionsList} contentContainerStyle={styles.bottomPadding} showsVerticalScrollIndicator={false}>
+        {data === null ? (
+          <LoadState error={error} onRetry={reload} />
+        ) : (
+          <>
+            {error !== null ? <Message kind="error">{error}</Message> : null}
+            <List transactions={data} filter={filter} />
+          </>
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -449,6 +227,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 12,
   },
+  transactionText: {
+    flex: 1,
+    paddingRight: 8,
+  },
   iconCircle: {
     width: 44,
     height: 44,
@@ -460,7 +242,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#000',
-    maxWidth: 210,
   },
   transactionDate: {
     fontSize: 12,
@@ -472,14 +253,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   centerContainer: {
-    flex: 1,
+    paddingVertical: 80,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  errorText: {
-    fontSize: 14,
-    color: '#dc2626',
-    marginTop: 8,
   },
   emptyText: {
     fontSize: 14,
@@ -487,6 +263,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   bottomPadding: {
-    height: 20,
+    paddingBottom: 20,
   },
 });

@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import formatCurrency from '@/app/utils/currency-formatter';
+import { Button, KINKO_RED, Row } from '@/components/ui/form';
 import { decideAuthorization, getPendingAuthorization, type CardAuthorization } from '@/services/card-authorizations';
+import { money } from '@/utils/money';
 
-const KINKO_RED = '#d01c1c';
 const POLL_MS = 3000;
-
-const money = (cents: number) => formatCurrency(cents / 100);
+/** Without a card nothing can arrive, but one may be approved while the app is open. */
+const NO_CARD_POLL_MS = 60_000;
 
 function installmentsText({ plan }: CardAuthorization) {
   const { installments, first_installment_cents: first, installment_cents: other } = plan;
@@ -23,21 +23,26 @@ export function CardAuthorizationPrompt() {
   const [authorization, setAuthorization] = useState<CardAuthorization | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Goes up around every answer: what was asked before it may show the purchase as still open. */
+  const answers = useRef(0);
 
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
+      let wait = POLL_MS;
       if (AppState.currentState !== 'background') {
+        const before = answers.current;
         try {
           const pending = await getPendingAuthorization();
-          if (stopped || !pending.hasCard) return;
-          setAuthorization(pending.authorization);
+          if (stopped) return;
+          if (before === answers.current) setAuthorization(pending.authorization);
+          if (!pending.hasCard) wait = NO_CARD_POLL_MS;
         } catch {
           // Offline for a moment: the next round tries again.
         }
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      if (!stopped) timer = setTimeout(poll, wait);
     }
     poll();
     return () => {
@@ -47,6 +52,7 @@ export function CardAuthorizationPrompt() {
   }, []);
 
   const decide = useCallback(async (id: string, decision: 'approve' | 'deny') => {
+    answers.current += 1;
     setBusy(true);
     try {
       await decideAuthorization(id, decision);
@@ -54,6 +60,7 @@ export function CardAuthorizationPrompt() {
     } catch (error) {
       setResult((error as Error).message);
     } finally {
+      answers.current += 1;
       setBusy(false);
       setAuthorization(null);
     }
@@ -134,29 +141,6 @@ function Request({ authorization: a, busy, onDecide }: RequestProps) {
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
-    </View>
-  );
-}
-
-type ButtonProps = { label: string; onPress: () => void; secondary?: boolean; disabled?: boolean };
-
-function Button({ label, onPress, secondary = false, disabled = false }: ButtonProps) {
-  return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={[secondary ? styles.secondary : styles.primary, disabled && styles.disabled]}>
-      <Text style={secondary ? styles.secondaryText : styles.primaryText}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
-
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.5)' },
   sheet: { flexGrow: 0, borderRadius: 16, backgroundColor: '#fff' },
@@ -166,12 +150,5 @@ const styles = StyleSheet.create({
   muted: { color: '#6b7280', fontSize: 14 },
   small: { color: '#6b7280', fontSize: 12 },
   code: { fontSize: 36, fontWeight: 'bold', textAlign: 'center', letterSpacing: 4, paddingVertical: 12, backgroundColor: '#f3f4f6' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  value: { flex: 1, textAlign: 'right', fontWeight: '600' },
   error: { backgroundColor: '#FFF5F5', color: KINKO_RED, padding: 10, borderRadius: 10 },
-  primary: { backgroundColor: KINKO_RED, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  secondary: { borderWidth: 1, borderColor: KINKO_RED, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
-  secondaryText: { color: KINKO_RED, fontSize: 16, fontWeight: '600' },
-  disabled: { opacity: 0.5 },
 });

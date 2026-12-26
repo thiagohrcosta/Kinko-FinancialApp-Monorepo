@@ -1,12 +1,12 @@
-import 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler'; // must be the first import
 import { Roboto_400Regular, Roboto_700Bold, useFonts } from '@expo-google-fonts/roboto';
 import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { CardAuthorizationPrompt } from '@/components/card-authorization-prompt';
+import { KINKO_RED } from '@/components/ui/form';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 
 export const unstable_settings = {
@@ -17,7 +17,7 @@ const CustomLightTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    background: '#FFF5F5', // Tom rosado claro
+    background: '#FFF5F5',
   },
 };
 
@@ -28,11 +28,7 @@ function RootLayoutContent() {
     Roboto_700Bold,
   });
 
-  if (!fontsLoaded) {
-    return null;
-  }
-
-  if (isLoading) {
+  if (!fontsLoaded || isLoading) {
     return null;
   }
 
@@ -44,11 +40,11 @@ function RootLayoutContent() {
         </Stack.Protected>
         <Stack.Protected guard={isAuthenticated}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+          <Stack.Screen name="loans/[id]" options={{ title: 'Loan', headerBackTitle: 'Loans', headerTintColor: KINKO_RED }} />
         </Stack.Protected>
       </Stack>
       {isAuthenticated && <CardAuthorizationPrompt />}
-      <StatusBar style="auto" />
+      <StatusBar style="dark" />
     </ThemeProvider>
   );
 }

@@ -1,13 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import PayScreen from '@/app/(tabs)/pay';
-import { getPaymentPreview, PaymentError, payPaymentRequest } from '@/services/payment-requests';
-import { CODE, preview, RESULT } from './fixtures';
+import { ApiError } from '@/services/api';
+import { getPaymentPreview, payPaymentRequest } from '@/services/payment-requests';
+import { CODE, preview, RESULT } from './support/fixtures';
+import { router } from './support/focus';
 
-const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock('expo-image', () => ({ Image: () => null }));
-jest.mock('@expo/vector-icons/MaterialIcons', () => () => null);
+jest.mock('@/context/auth-context', () => ({ useAuth: () => ({ logout: jest.fn() }) }));
 jest.mock('@/services/payment-requests', () => ({
   ...jest.requireActual('@/services/payment-requests'),
   getPaymentPreview: jest.fn(),
@@ -49,7 +48,7 @@ it('normalizes a pasted code and shows the preview', async () => {
 });
 
 it('shows the API error when the code is unknown', async () => {
-  mockedPreview.mockRejectedValue(new PaymentError("We couldn't find a charge for this code.", 404));
+  mockedPreview.mockRejectedValue(new ApiError("We couldn't find a charge for this code.", 404));
   render(<PayScreen />);
   enterCode(CODE);
 
@@ -86,12 +85,12 @@ it('pays and shows the receipt', async () => {
   expect(screen.getByText(`Transaction ID: ${RESULT.transaction_id}`)).toBeTruthy();
 
   fireEvent.press(screen.getByText('View in statement'));
-  expect(mockPush).toHaveBeenCalledWith('/(tabs)/transactions');
+  expect(router.push).toHaveBeenCalledWith('/(tabs)/transactions');
 });
 
 it('keeps the preview and shows the error when payment fails', async () => {
   mockedPreview.mockResolvedValue(preview());
-  mockedPay.mockRejectedValue(new PaymentError('This charge has already been paid.', 409));
+  mockedPay.mockRejectedValue(new ApiError('This charge has already been paid.', 409));
   render(<PayScreen />);
   enterCode(CODE);
 
@@ -118,5 +117,15 @@ it('says what the overdraft costs before the payer confirms', async () => {
   render(<PayScreen />);
   enterCode(CODE);
 
-  expect(await screen.findByTestId('pay-overdraft')).toHaveTextContent(/uses \$1000\.00 of your overdraft.*From day 16 it costs 1% a month/);
+  expect(await screen.findByTestId('pay-overdraft')).toHaveTextContent(/uses \$1,000\.00 of your overdraft.*From day 16 it costs 1% a month/);
+});
+
+it('starts over after a payment', async () => {
+  mockedPreview.mockResolvedValue(preview({ merchant: { name: 'Acme', sector: null, account_uuid: 'm' } }));
+  mockedPay.mockResolvedValue(RESULT);
+  render(<PayScreen />);
+  enterCode(CODE);
+  fireEvent.press(await screen.findByTestId('pay-confirm'));
+  fireEvent.press(await screen.findByText('Pay another code'));
+  expect(screen.getByTestId('pay-code-input')).toHaveProp('value', '');
 });

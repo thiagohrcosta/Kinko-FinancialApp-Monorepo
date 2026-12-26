@@ -1,7 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios, { isAxiosError } from 'axios';
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+import { get, post } from './api';
 
 /** A purchase with the Kinko credit card, waiting for its owner. */
 export type CardAuthorization = {
@@ -35,26 +32,14 @@ const MESSAGES: Record<string, string> = {
   canceled: 'The merchant canceled this charge.',
 };
 
-async function config() {
-  const token = await AsyncStorage.getItem('authToken');
-  return { headers: { Authorization: `Bearer ${token}` }, timeout: 10000 };
-}
-
-/** hasCard false: nothing can arrive, so the app stops asking. */
+/** hasCard false: nothing can arrive for now, so the app asks less often. */
 export async function getPendingAuthorization(): Promise<{ hasCard: boolean; authorization: CardAuthorization | null }> {
-  const { data } = await axios.get<{ has_card: boolean; data: CardAuthorization[] }>(
-    `${API_BASE_URL}/api/v1/card_authorizations`,
-    await config()
-  );
-  return { hasCard: data.has_card, authorization: data.data[0] ?? null };
+  const { has_card: hasCard, data } = await get<{ has_card: boolean; data: CardAuthorization[] }>('/card_authorizations', { fallback: "We couldn't check your card purchases." });
+  return { hasCard, authorization: data[0] ?? null };
 }
 
 /** Throws an Error with a message for the customer. */
 export async function decideAuthorization(id: string, decision: 'approve' | 'deny'): Promise<void> {
-  try {
-    await axios.post(`${API_BASE_URL}/api/v1/card_authorizations/${encodeURIComponent(id)}/${decision}`, null, await config());
-  } catch (error) {
-    const code = isAxiosError(error) ? error.response?.data?.error?.code : undefined;
-    throw new Error((typeof code === 'string' && MESSAGES[code]) || "We couldn't record your answer. Please try again.");
-  }
+  const failed = "We couldn't record your answer. Please try again.";
+  await post(`/card_authorizations/${encodeURIComponent(id)}/${decision}`, null, { messages: MESSAGES, fallback: failed, offline: failed });
 }

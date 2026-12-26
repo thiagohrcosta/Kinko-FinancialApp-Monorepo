@@ -1,29 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import { get } from './api';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+// The same endpoint the web dashboard uses. income/expenses cover the last 30 days, in dollars.
+export type UserBalance = { balance_cents: number; income: number; expenses: number };
 
-// GET /api/v1/accounts/balance: the same endpoint the web dashboard uses.
-// `balance` comes as a decimal string ("180.0"); income/expenses cover the last 30 days.
-type UserBalanceResponse = {
-  account_uuid: string;
-  balance: string | number;
-  income: number;
-  expenses: number;
-  period: string;
-};
-
-export default async function getUserBalance(): Promise<UserBalanceResponse> {
-  const token = await AsyncStorage.getItem('authToken');
-
-  if (!token) {
-    throw new Error('No authentication token found');
-  }
-
-  const response = await axios.get<UserBalanceResponse>(`${API_BASE_URL}/api/v1/accounts/balance`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-  return response.data;
-}
+export const getUserBalance = () => get<UserBalance>('/accounts/balance', { fallback: "We couldn't load your balance." });

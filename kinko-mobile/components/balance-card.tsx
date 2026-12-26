@@ -1,18 +1,14 @@
-import formatCurrency from "@/app/utils/currency-formatter"
+import { money } from "@/utils/money"
 import MaterialIcons from "@expo/vector-icons/MaterialIcons"
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 
 type BalanceCardProps = {
   kind: "Income" | "Expenses"
-  balance?: number
-  loading?: boolean
+  /** In dollars, as the API sends these totals. */
+  amount: number
 }
 
-export default function BalanceCard({
-  kind,
-  balance,
-  loading = false,
-}: BalanceCardProps) {
+export default function BalanceCard({ kind, amount }: BalanceCardProps) {
   const isIncome = kind === "Income"
 
   return (
@@ -26,15 +22,9 @@ export default function BalanceCard({
         <Text style={styles.kindText}>{kind}</Text>
       </View>
 
-      {loading ? (
-        <ActivityIndicator size="small" />
-      ) : (
-        <Text style={styles.balanceText}>
-          {balance !== undefined
-            ? formatCurrency(balance)
-            : formatCurrency(0)}
-        </Text>
-      )}
+      <Text style={styles.balanceText} numberOfLines={1} adjustsFontSizeToFit>
+        {money(Math.round(amount * 100))}
+      </Text>
     </View>
   )
 }

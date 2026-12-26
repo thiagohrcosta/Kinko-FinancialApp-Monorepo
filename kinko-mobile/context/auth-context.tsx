@@ -1,78 +1,57 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { authService, type AuthUser } from '@/services/auth';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-interface AuthContextType {
-  user: AuthUser | null;
+import { listenToSessionEnd } from '@/services/api';
+import { authService, type Session } from '@/services/auth';
+
+type AuthContextType = {
+  user: Session['user'] | null;
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** Why the session ended, for the login screen. */
+  notice: string | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-}
+};
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    bootstrapAsync();
+  const end = useCallback(async (reason: string | null) => {
+    setNotice(reason);
+    setSession(null);
+    await authService.logout();
   }, []);
 
-  async function bootstrapAsync() {
-    try {
-      const storedToken = await authService.getToken();
-      const storedUser = await authService.getUser();
-
-      if (storedToken && storedUser) {
-        setToken(storedToken);
-        setUser(storedUser);
-      }
-    } catch {
-      // Ignore errors
-    } finally {
+  useEffect(() => {
+    listenToSessionEnd(end);
+    authService.restore().then((stored) => {
+      setSession(stored);
       setIsLoading(false);
-    }
-  }
+    });
+  }, [end]);
 
-  async function login(email: string, password: string) {
-    try {
-      const { token: newToken, user: newUser } = await authService.login(email, password);
-      setToken(newToken);
-      setUser(newUser);
-    } catch (error) {
-      throw error;
-    }
-  }
+  const login = useCallback(async (email: string, password: string) => {
+    setSession(await authService.login(email, password));
+    setNotice(null);
+  }, []);
 
-  async function logout() {
-    try {
-      await authService.logout();
-      setToken(null);
-      setUser(null);
-    } catch {
-      // Ignore errors
-    }
-  }
+  const logout = useCallback(() => end(null), [end]);
 
-  const value: AuthContextType = {
-    user,
-    token,
-    isLoading,
-    isAuthenticated: !!token,
-    login,
-    logout,
-  };
+  const value = useMemo(
+    () => ({ user: session?.user ?? null, token: session?.token ?? null, isLoading, isAuthenticated: session !== null, notice, login, logout }),
+    [session, isLoading, notice, login, logout]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextType {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
   return context;
 }

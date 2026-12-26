@@ -1,16 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import { isAxiosError } from 'axios';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
-
-export interface LoginResponse {
-  token: string;
-  user: {
-    id: number;
-    email: string;
-    full_name: string;
-  };
-}
+import { publicPost, TOKEN_KEY, USER_KEY } from './api';
 
 export interface AuthUser {
   id: number;
@@ -18,68 +9,44 @@ export interface AuthUser {
   full_name: string;
 }
 
-const TOKEN_KEY = 'authToken';
-const USER_KEY = 'authUser';
+export interface Session {
+  token: string;
+  user: AuthUser;
+}
+
+function loginMessage(error: unknown) {
+  if (!isAxiosError(error)) return 'Login failed';
+  if (error.code === 'ECONNABORTED') return 'Login request timed out. Check your connection to the server.';
+  if (!error.response) return 'Could not reach the server. Check your connection.';
+  // { error: "text" }, or { error: { code, message } } when the login is blocked.
+  const failure = error.response.data?.error;
+  return (typeof failure === 'string' ? failure : failure?.message) || 'Login failed';
+}
 
 export const authService = {
-  async login(email: string, password: string): Promise<LoginResponse> {
+  async login(email: string, password: string): Promise<Session> {
+    let session: Session;
     try {
-      const response = await axios.post<LoginResponse>(
-        `${API_BASE_URL}/api/v1/auth/login`,
-        { email: email.trim().toLowerCase(), password },
-        { timeout: 10000 }
-      );
-
-      const { token, user } = response.data;
-
-      await AsyncStorage.setItem(TOKEN_KEY, token);
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
-
-      return { token, user };
+      session = await publicPost<Session>('/auth/login', { email: email.trim().toLowerCase(), password });
     } catch (error) {
-      if (axios.isAxiosError(error)) {
-        if (error.code === 'ECONNABORTED') {
-          throw new Error('Login request timed out. Check your connection to the server.');
-        }
-        if (!error.response) {
-          throw new Error('Could not reach the server. Check your connection.');
-        }
-        // { error: "text" }, or { error: { code, message } } when the login is blocked.
-        const failure = error.response?.data?.error;
-        throw new Error((typeof failure === 'string' ? failure : failure?.message) || 'Login failed');
-      }
-      throw error;
+      throw new Error(loginMessage(error));
     }
+    await AsyncStorage.multiSet([
+      [TOKEN_KEY, session.token],
+      [USER_KEY, JSON.stringify(session.user)],
+    ]);
+    return session;
   },
 
-  async getToken(): Promise<string | null> {
+  /** The session kept on this device, or null. */
+  async restore(): Promise<Session | null> {
     try {
-      return await AsyncStorage.getItem(TOKEN_KEY);
+      const [[, token], [, user]] = await AsyncStorage.multiGet([TOKEN_KEY, USER_KEY]);
+      return token && user ? { token, user: JSON.parse(user) } : null;
     } catch {
       return null;
     }
   },
 
-  async getUser(): Promise<AuthUser | null> {
-    try {
-      const user = await AsyncStorage.getItem(USER_KEY);
-      return user ? JSON.parse(user) : null;
-    } catch {
-      return null;
-    }
-  },
-
-  async logout(): Promise<void> {
-    try {
-      await AsyncStorage.removeItem(TOKEN_KEY);
-      await AsyncStorage.removeItem(USER_KEY);
-    } catch {
-      // Ignore errors
-    }
-  },
-
-  async isAuthenticated(): Promise<boolean> {
-    const token = await this.getToken();
-    return !!token;
-  },
+  logout: () => AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY]),
 };
