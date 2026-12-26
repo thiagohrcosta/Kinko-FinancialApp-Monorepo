@@ -903,7 +903,7 @@ components:
           example:
             error: { type: authentication_error, code: invalid_api_key, message: Invalid or revoked API key, param: null }
     Forbidden:
-      description: "Not a business account (`business_account_required`), or an API key on a dashboard-only endpoint (`session_required`)."
+      description: "Not a business account (`business_account_required`), an API key on a dashboard-only endpoint (`session_required`), or a login Kinko blocked (`access_blocked`)."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1277,6 +1277,7 @@ components:
         | `authentication_required` | 401 | No `Authorization` header |
         | `invalid_api_key` | 401 | Unknown or revoked API key |
         | `invalid_token` | 401 | Invalid or expired dashboard session |
+        | `access_blocked` | 403 | Kinko blocked the login that owns this key or session. Payments you receive still settle |
         | `business_account_required` | 403 | Only business accounts can use the merchant API |
         | `session_required` | 403 | Dashboard-only endpoint called with an API key |
         | `resource_missing` | 404 | Not found (or another merchant's, or the other mode's) |
@@ -1306,7 +1307,7 @@ components:
         | `too_many_attempts` | 429 | Too many codes or authorizations: wait a few minutes |
         | `same_account` | 422 | A payout can't go to your own account |
       enum: [parameter_missing, parameter_invalid, validation_failed, authentication_required, invalid_api_key,
-             invalid_token, business_account_required, session_required, resource_missing, idempotency_conflict,
+             invalid_token, access_blocked, business_account_required, session_required, resource_missing, idempotency_conflict,
              already_paid, expired, canceled, not_cancelable, own_payment_request, invalid_payment_code,
              insufficient_funds, test_mode_charge, live_mode_charge, not_refundable, refund_exceeds_amount,
              insufficient_funds_for_refund, account_not_found, same_account, account_blocked, card_not_accepted,

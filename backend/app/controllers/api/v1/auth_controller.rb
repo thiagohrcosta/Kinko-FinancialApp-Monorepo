@@ -1,11 +1,14 @@
 module Api
   module V1
     class AuthController < ApplicationController
+      include Authenticatable
+      skip_before_action :authenticate_user!
+
       # POST /api/v1/auth/register
       def register
         user = User.new(user_params)
         if user.save
-          token = JsonWebToken.encode(user_id: user.id)
+          token = user.session_token
           render json: { token: token, user: user }, status: :created
         else
           render json: { errors: user.errors.full_messages }, status: :unprocessable_entity
@@ -18,7 +21,10 @@ module Api
         user = User.find_by(email: email)
 
         if user&.valid_password?(params[:password])
-          token = JsonWebToken.encode(user_id: user.id)
+          # Only after the right password: nobody else learns about the block.
+          return render_access_blocked if user.access_blocked?
+
+          token = user.session_token
           render json: { token: token, user: user }, status: :ok
         else
           render json: { error: "Invalid email or password" }, status: :unauthorized

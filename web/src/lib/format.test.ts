@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { dayKey, formatDate, formatDayHeading, formatTime, monthKey, maskAmountInput, monthLabel, parseAmountToCents, shiftMonth } from "./format.ts";
+import { currencyFormatter, dayKey, formatCurrency, formatDate, formatDayHeading, formatTime, maskAmountInput, monthKey, monthLabel, parseAmountToCents, shiftMonth } from "./format.ts";
 
 test("parseAmountToCents accepts valid USD amounts", () => {
   assert.equal(parseAmountToCents("10"), 10_00);
@@ -51,4 +51,14 @@ test("month navigation wraps years", () => {
   assert.equal(shiftMonth("2026-01", -1), "2025-12");
   assert.equal(shiftMonth("2026-12", 1), "2027-01");
   assert.equal(monthLabel("2026-11"), "November 2026");
+});
+
+test("formats a currency, reusing one formatter for each", () => {
+  assert.equal(formatCurrency(1234.5), "$1,234.50");
+  assert.equal(formatCurrency(1, "EUR"), "€1.00");
+  assert.equal(currencyFormatter(), currencyFormatter("USD"));
+});
+
+test("masks only digits: letters, a lone point and leading zeros", () => {
+  assert.deepEqual(["abc", ".", "007", "1.2.3"].map(maskAmountInput), ["", "0.", "7", "1.23"]);
 });

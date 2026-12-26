@@ -1,64 +1,43 @@
-# Welcome to your Expo app 👋
+# Kinko mobile
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+The customer's app: balance, statement, payment by code, loans, and the authorization of card purchases. Built with
+[Expo](https://docs.expo.dev) and Expo Router. It talks to the same API as the web app, so the same account shows the
+same balance, statement and payments on both.
 
-## Get started
+## Run it
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Kinko backend
-
-The app talks to the same API as the web app (`EXPO_PUBLIC_API_URL`, default `http://localhost:3000`), so the same
-account shows the same balance, statement and payments on both. Start the backend with `docker compose up` from the
-monorepo root.
-
-While the app is open, a purchase with the Kinko credit card shows its single-use code and then asks to authorize it
-(`components/card-authorization-prompt.tsx`). Requesting the card and paying invoices are only on the web for now.
-
-* Android emulator: `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000`. Physical device: your machine's LAN IP, or
-  `adb reverse tcp:3000 tcp:3000` and `localhost`.
-* In a browser (`npx expo start --web`, http://localhost:8081): the backend allows this origin in development
-  (`KINKO_CORS_ORIGINS`). The insight chart loads Skia's CanvasKit (WebAssembly) from jsDelivr on the web.
-
-## Get a fresh project
-
-When you're ready, run:
+Start the backend with `docker compose up` from the monorepo root, then:
 
 ```bash
-npm run reset-project
+yarn install
+yarn start        # Android emulator, iOS simulator or Expo Go
+yarn web          # in a browser: http://localhost:8081
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Put the address of the API in `.env.local` (`EXPO_PUBLIC_API_URL`, default `http://localhost:3000`):
 
-## Learn more
+- Android emulator: `http://10.0.2.2:3000`. Physical device: your machine's LAN IP, or `adb reverse tcp:3000 tcp:3000`
+  and `localhost`.
+- In a browser the backend must allow the origin (`KINKO_CORS_ORIGINS`; the default port is allowed in development). The
+  insight chart loads Skia's CanvasKit (WebAssembly) from jsDelivr on the web.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Where things are
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+| Path | What it is |
+| --- | --- |
+| `app/` | Screens only: every file here is a route |
+| `services/api.ts` | The one HTTP client: token, timeouts, error messages, and the end of the session (401 or blocked login) |
+| `hooks/use-focused-data.ts` | Loads a screen's data every time the person comes back to it |
+| `hooks/use-action.ts` | One change at a time, however fast the taps |
+| `hooks/use-live-updates.ts` | News from the backend over WebSocket: the screen asks the API again |
+| `utils/dates.ts`, `utils/money.ts` | UTC dates and integer cents, the same as the web |
 
-## Join the community
+The app never calculates money: it shows what the API answers. A payment sends the amount the customer confirmed, and the
+backend refuses it if it is no longer that.
 
-Join our community of developers creating universal apps.
+Requesting the card and paying invoices are only on the web for now.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Checks (same as CI)
+
+`yarn lint`, `yarn typecheck`, `yarn test --ci`. The tests fail below 100% coverage. They answer for the API at the network
+level (`__tests__/support/rails.ts`) and run in New York time, so a date that is not in UTC breaks them.

@@ -1,39 +1,23 @@
-import { ThemedView } from "@/components/themed-view";
 import { useAuth } from "@/context/auth-context";
+import { useAction } from "@/hooks/use-action";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, ImageBackground, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, ImageBackground, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 export default function LoginScreen() {
-  const [rememberMe, setRememberMe] = useState(false);
-  const { login } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { login, notice } = useAuth();
+  const { busy, result, run } = useAction();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const message = result?.kind === "error" ? result.message : notice;
 
-  const handleLogin = async () => {
-    setError(null)
-
-    if (!email || !password) {
-      setError("Please enter both email and password.");
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
+  // The root layout opens the app as soon as there is a session.
+  const submit = () =>
+    run(async () => {
+      if (!email.trim() || !password) throw new Error("Please enter both email and password.");
       await login(email, password);
-      router.replace('/(tabs)');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Login failed';
-      setError(message);
-      Alert.alert('Login Error', message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      return "";
+    });
 
   return (
     <ImageBackground
@@ -42,72 +26,66 @@ export default function LoginScreen() {
       imageStyle={styles.backgroundImage}
       resizeMode="cover"
     >
-      <ThemedView style={styles.content}>
-        <View style={styles.header}>
-          <Text style={styles.welcomeText}>Welcome to</Text>
-          <Text style={styles.kinkoText}>Kinko!</Text>
-        </View>
-
-        <View style={styles.card}>
-          <View style={styles.inputRow}>
-            <View style={styles.inputIcon}>
-              <View style={styles.iconDot} />
-            </View>
-            <TextInput
-              placeholder="Username"
-              placeholderTextColor="#7a7a7a"
-              style={styles.input}
-              autoCapitalize="none"
-              onChangeText={setEmail}
-            />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.inputRow}>
-            <View style={styles.inputIcon}>
-              <View style={styles.iconLockBody}>
-                <View style={styles.iconLockShackle} />
-              </View>
-            </View>
-            <TextInput
-              placeholder="Password"
-              placeholderTextColor="#7a7a7a"
-              style={styles.input}
-              secureTextEntry
-              onChangeText={setPassword}
-            />
-            <Text style={styles.chevron}>{">"}</Text>
+      <KeyboardAvoidingView behavior="padding" style={styles.keyboard}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.header}>
+            <Text style={styles.welcomeText}>Welcome to</Text>
+            <Text style={styles.kinkoText}>Kinko!</Text>
           </View>
 
-          <Pressable
-            onPress={handleLogin}
-            disabled={isLoading}
-          >
-            <LinearGradient
-              colors={["#ff3b3b", "#b30000"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.loginButton}
-            >
-              <Text style={styles.loginButtonText}>Log In</Text>
-            </LinearGradient>
-          </Pressable>
-
-          <View style={styles.optionsRow}>
-            <Pressable
-              style={styles.rememberRow}
-              onPress={() => setRememberMe((value) => !value)}
-            >
-              <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
-                {rememberMe ? <View style={styles.checkboxDot} /> : null}
+          <View style={styles.card}>
+            <View style={styles.inputRow}>
+              <View style={styles.inputIcon}>
+                <View style={styles.iconDot} />
               </View>
-              <Text style={styles.optionText}>Remember me</Text>
-            </Pressable>
-            <Pressable>
-              <Text style={styles.forgotText}>Forgot password?</Text>
+              <TextInput
+                accessibilityLabel="Email"
+                placeholder="Email"
+                placeholderTextColor="#7a7a7a"
+                style={styles.input}
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                value={email}
+                onChangeText={setEmail}
+              />
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.inputRow}>
+              <View style={styles.inputIcon}>
+                <View style={styles.iconLockBody}>
+                  <View style={styles.iconLockShackle} />
+                </View>
+              </View>
+              <TextInput
+                accessibilityLabel="Password"
+                placeholder="Password"
+                placeholderTextColor="#7a7a7a"
+                style={styles.input}
+                secureTextEntry
+                autoComplete="current-password"
+                returnKeyType="go"
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={submit}
+              />
+            </View>
+
+            {message ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {message}
+              </Text>
+            ) : null}
+
+            <Pressable accessibilityRole="button" accessibilityLabel="Log In" onPress={submit} disabled={busy}>
+              <LinearGradient colors={["#ff3b3b", "#b30000"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.loginButton}>
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.loginButtonText}>Log In</Text>}
+              </LinearGradient>
             </Pressable>
           </View>
-        </View>
-      </ThemedView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </ImageBackground>
   );
 }
@@ -115,14 +93,19 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
   },
-  content: {
+  keyboard: {
     flex: 1,
-    backgroundColor: "transparent",
+  },
+  // Grows with the screen and scrolls on a small one, or with the keyboard open.
+  content: {
+    flexGrow: 1,
+    justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: 24,
-    paddingBottom: 40,
+    gap: 40,
+    paddingHorizontal: 20,
+    paddingTop: 64,
+    paddingBottom: 80,
   },
   backgroundImage: {
     opacity: 0.9,
@@ -135,7 +118,6 @@ const styles = StyleSheet.create({
   header: {
     width: "100%",
     paddingHorizontal: 6,
-    marginBottom: 300
   },
   welcomeText: {
     fontSize: 42,
@@ -217,10 +199,6 @@ const styles = StyleSheet.create({
     marginVertical: 6,
     marginHorizontal: 6,
   },
-  chevron: {
-    fontSize: 18,
-    color: "#b7b0b0",
-  },
   loginButton: {
     marginTop: 16,
     height: 50,
@@ -233,44 +211,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Roboto_700Bold",
   },
-  optionsRow: {
+  error: {
     marginTop: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  rememberRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  checkbox: {
-    width: 16,
-    height: 16,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: "#bdb6b6",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.8)",
-  },
-  checkboxChecked: {
-    borderColor: "#d22a2a",
-    backgroundColor: "#d22a2a",
-  },
-  checkboxDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#fff",
-  },
-  optionText: {
-    color: "#6b6b6b",
-    fontSize: 12,
-  },
-  forgotText: {
-    color: "#c02a2a",
-    fontSize: 12,
-    fontWeight: "500",
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: "#FFF5F5",
+    color: "#b30000",
+    fontSize: 14,
   },
 });

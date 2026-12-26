@@ -66,6 +66,55 @@ Rails.application.routes.draw do
         end
       end
 
+      # Customer side of loans: ask, read an offer, accept, pay.
+      resources :loans, only: [ :index, :show, :create, :update ] do
+        scope module: :loans do
+          resource :acceptance, only: [ :create ]
+          resource :refusal, only: [ :create ]
+          resource :payoff, only: [ :create ]
+          resources :installments, only: [], param: :number do
+            resource :payment, only: [ :create ]
+          end
+        end
+      end
+
+      # Account managers (their own clients) and general managers (every client).
+      namespace :portfolio do
+        resource :overview, only: [ :show ]
+        resource :collections, only: [ :show ]
+        resources :clients, only: [ :index, :show ] do
+          resource :limits, only: [ :update ]
+          resource :application, only: [] do
+            resource :approval, only: [ :create ], controller: "application_approvals"
+            resource :decline, only: [ :create ], controller: "application_declines"
+          end
+          resources :interactions, only: [ :create ]
+          resources :access_block_requests, only: [ :create ]
+          resources :loans, only: [ :create ]
+        end
+        resources :interactions, only: [] do
+          resource :completion, only: [ :create ], controller: "interaction_completions"
+        end
+        resources :loans, only: [] do
+          resource :approval, only: [ :create ], controller: "loan_approvals"
+          resource :decline, only: [ :create ], controller: "loan_declines"
+        end
+      end
+
+      # General managers only.
+      namespace :management do
+        resource :overview, only: [ :show ]
+        resource :approvals, only: [ :show ]
+        resources :staff, only: [ :index, :create, :destroy ], controller: "staff"
+        resources :assignments, only: [ :create ]
+        resources :access_blocks, only: [ :index, :create, :destroy ]
+        resources :access_block_requests, only: [] do
+          resource :approval, only: [ :create ], controller: "access_block_approvals"
+          resource :rejection, only: [ :create ], controller: "access_block_rejections"
+        end
+        get "activity", to: "activities#index"
+      end
+
       namespace :admin do
         resources :credit_applications, only: [ :index, :show ] do
           member do

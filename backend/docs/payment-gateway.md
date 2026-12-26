@@ -292,7 +292,7 @@ Every error has the same shape. Match on `code`; `message` is for humans and may
 | --- | --- |
 | `400` | `parameter_missing` |
 | `401` | `authentication_required`, `invalid_api_key`, `invalid_token` |
-| `403` | `business_account_required`, `session_required` |
+| `403` | `business_account_required`, `session_required`, `access_blocked` (Kinko blocked your login) |
 | `404` | `resource_missing` (not found, another merchant's, or the other mode's), `account_not_found` |
 | `409` | `idempotency_conflict`, `already_paid`, `authorization_not_pending` |
 | `429` | `too_many_attempts` |

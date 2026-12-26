@@ -344,4 +344,47 @@ RSpec.describe "Credit card API", type: :request do
     expect(json["payer"]).to include("balance_cents" => 1_000_00, "available_cents" => 3_000_00, "sufficient_funds" => true, "overdraft_used_cents" => 200_00)
     expect(json["credit_terms"]).to include("overdraft_free_days" => 15, "monthly_rate_bps" => 100, "late_fee_bps" => 200)
   end
+
+  it "refuses an unknown status, and lists the cards for admins" do
+    card = give_credit(customer)
+    get "/api/v1/admin/credit_applications", params: { status: "nope" }, headers: jwt_headers(admin)
+    expect(error_code).to eq("parameter_invalid")
+    get "/api/v1/admin/credit_cards", headers: jwt_headers(admin)
+    expect(json["data"].sole).to include("id" => card.public_id, "overdue_cents" => 0)
+  end
+
+  it "shows a due invoice and an overdraft in use, and refuses a payment without money" do
+    card = give_credit(customer, overdraft: 1_000_00)
+    buy_with_card(customer, 1_500_00)
+    spend(customer, 50_00)
+    invoice = card.invoices.sole
+    run_day(invoice.closes_on)
+    get "/api/v1/credit_card", headers: jwt_headers(customer)
+    expect(json.dig("card", "due_invoices").sole).to include("id" => invoice.public_id, "status" => "closed")
+    expect(json["overdraft"]).to include("used_cents" => 50_00, "negative_since" => Date.current.iso8601,
+                                         "interest_starts_on" => (Date.current + 15).iso8601, "blocks_on" => (Date.current + 30).iso8601)
+    post "/api/v1/credit_card/invoices/#{invoice.public_id}/pay", headers: jwt_headers(customer), as: :json
+    expect(error_code).to eq("insufficient_funds")
+  end
+
+  it "lets the store read its card settings, and refuses invalid ones" do
+    get "/api/v1/merchant/card_settings", headers: jwt_headers(store)
+    expect(json).to include("max_installments" => 0, "fee_bps" => 500)
+    [ [ { max_installments: 13 }, "max_installments" ], [ { max_installments: 3, interest_free_installments: "maybe" }, "interest_free_installments" ] ].each do |params, field|
+      patch "/api/v1/merchant/card_settings", params: params, headers: jwt_headers(store), as: :json
+      expect(json.dig("error", "param")).to eq(field)
+    end
+  end
+
+  it "expires an approval that comes too late, and charges nothing" do
+    give_credit(customer)
+    request_authorization
+    id = json["id"]
+    verify(id, app_authorizations.sole["code"])
+    travel 1.day
+    post "/api/v1/card_authorizations/#{id}/approve", headers: jwt_headers(customer)
+    expect(error_code).to eq("authorization_expired")
+    expect(CardAuthorization.sole.status).to eq("expired")
+    expect(customer.credit_card.debt_cents).to eq(0)
+  end
 end

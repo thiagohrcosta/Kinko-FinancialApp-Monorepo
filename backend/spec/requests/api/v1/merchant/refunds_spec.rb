@@ -139,4 +139,11 @@ RSpec.describe "Api::V1::Merchant::Refunds", type: :request do
 
     expect(response).to have_http_status(:not_found)
   end
+
+  it "refuses while the merchant's account is blocked" do
+    pay!
+    merchant.primary_account.block!("debt")
+    refund
+    expect(error_code).to eq("account_blocked")
+  end
 end

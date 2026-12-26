@@ -1,7 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios, { isAxiosError } from 'axios';
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+import { money, percent } from '@/utils/money';
+import { get, post } from './api';
 
 export type PaymentRequestStatus = 'pending' | 'paid' | 'canceled' | 'expired';
 
@@ -55,54 +53,14 @@ const MESSAGES: Record<string, string> = {
   test_mode_charge: "This is a test charge: it can't be paid with real balance.",
 };
 
-export class PaymentError extends Error {
-  constructor(message: string, public status?: number) {
-    super(message);
-    this.name = 'PaymentError';
-  }
-}
+const path = (code: string) => `/payment_requests/${encodeURIComponent(code)}`;
 
-function toPaymentError(error: unknown, fallback: string): PaymentError {
-  if (isAxiosError(error)) {
-    if (!error.response) return new PaymentError('Could not reach the server. Check your connection.');
-    const code = error.response.data?.error?.code;
-    return new PaymentError((typeof code === 'string' && MESSAGES[code]) || fallback, error.response.status);
-  }
-  return new PaymentError(fallback);
-}
+export const getPaymentPreview = (code: string) =>
+  get<PaymentPreview>(path(code), { messages: MESSAGES, fallback: "We couldn't load this charge. Please try again." });
 
-async function authHeaders() {
-  const token = await AsyncStorage.getItem('authToken');
-  if (!token) throw new PaymentError('Your session has expired. Please log in again.', 401);
-  return { Authorization: `Bearer ${token}` };
-}
-
-export async function getPaymentPreview(code: string): Promise<PaymentPreview> {
-  const headers = await authHeaders();
-  try {
-    const response = await axios.get<PaymentPreview>(
-      `${API_BASE_URL}/api/v1/payment_requests/${encodeURIComponent(code)}`,
-      { headers, timeout: 10000 }
-    );
-    return response.data;
-  } catch (error) {
-    throw toPaymentError(error, "We couldn't load this charge. Please try again.");
-  }
-}
-
-export async function payPaymentRequest(code: string): Promise<PaymentResult> {
-  const headers = await authHeaders();
-  try {
-    const response = await axios.post<PaymentResult>(
-      `${API_BASE_URL}/api/v1/payment_requests/${encodeURIComponent(code)}/pay`,
-      null,
-      { headers, timeout: 15000 }
-    );
-    return response.data;
-  } catch (error) {
-    throw toPaymentError(error, "We couldn't complete the payment. Please try again.");
-  }
-}
+/** A charge is paid at most once, so trying again after a failure is always safe. */
+export const payPaymentRequest = (code: string) =>
+  post<PaymentResult>(`${path(code)}/pay`, null, { messages: MESSAGES, fallback: "We couldn't complete the payment. Please try again." });
 
 /** Why the payer can't pay this charge, or null when it can be paid. */
 export function paymentBlocker(p: PaymentPreview): string | null {
@@ -123,7 +81,7 @@ export function overdraftNotice(p: PaymentPreview): string | null {
   if (used <= 0 || !p.credit_terms) return null;
   const { overdraft_free_days: free, monthly_rate_bps: rate, block_after_days: block } = p.credit_terms;
   return (
-    `This payment uses $${(used / 100).toFixed(2)} of your overdraft. No interest for the first ${free} days below zero. ` +
-    `From day ${free + 1} it costs ${rate / 100}% a month, charged by the day. After ${block} days your account is blocked until the debt is paid.`
+    `This payment uses ${money(used, p.currency)} of your overdraft. No interest for the first ${free} days below zero. ` +
+    `From day ${free + 1} it costs ${percent(rate)} a month, charged by the day. After ${block} days your account is blocked until the debt is paid.`
   );
 }

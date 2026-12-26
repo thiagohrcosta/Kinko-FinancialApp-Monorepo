@@ -136,4 +136,17 @@ RSpec.describe "Api::V1::Webhooks::Stripe", type: :request do
     expect(response).to have_http_status(:unauthorized)
     expect(account.ledger_entries.count).to eq(0)
   end
+
+  it "ignores a payment that names no account, or one that doesn't exist" do
+    [ {}, { account_uuid: SecureRandom.uuid } ].each_with_index do |metadata, i|
+      deliver(event.deep_merge(id: "evt_x#{i}").tap { |e| e[:data][:object][:metadata] = metadata })
+      expect(response).to have_http_status(:ok)
+    end
+    expect(LedgerEntry.where(account: account)).to be_empty
+  end
+
+  it "answers 400 to a body that isn't JSON" do
+    post "/api/v1/webhooks/stripe", params: "{nope", headers: { "CONTENT_TYPE" => "text/plain" }
+    expect(response).to have_http_status(:bad_request)
+  end
 end

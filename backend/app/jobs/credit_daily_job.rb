@@ -1,5 +1,5 @@
-# The calendar of the credit products: invoices, automatic debit, interest and
-# blocks. Scheduled every hour in config/recurring.yml, so an automatic debit is
+# The calendar of the credit products: invoices, loans, automatic debit, interest
+# and blocks. Scheduled every hour in config/recurring.yml, so an automatic debit is
 # tried through the whole due date. Each step only does what is still missing,
 # and one customer's failure doesn't stop the others.
 class CreditDailyJob < ApplicationJob
@@ -10,6 +10,10 @@ class CreditDailyJob < ApplicationJob
     failures = []
 
     CreditCard.find_each { |card| guard(card, failures) { Credit::RunCardCycle.new.call(card: card, today: today) } }
+    Loan.lapsed.update_all(status: "expired", updated_at: Time.current)
+    Loan.active.where(autopay: true).find_each do |loan|
+      guard(loan, failures) { Credit::RunLoanCycle.new.call(loan: loan, today: today) }
+    end
     accounts_with_credit.find_each do |account|
       guard(account, failures) do
         Credit::AccrueOverdraftInterest.new.call(account: account, today: today)

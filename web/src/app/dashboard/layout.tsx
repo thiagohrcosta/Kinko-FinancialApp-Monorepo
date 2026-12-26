@@ -3,8 +3,10 @@ import { Suspense } from "react";
 import { Logo } from "@/components/logo";
 import { LogoutIcon } from "@/components/line-icons";
 import { getSessionUser } from "@/lib/session";
+import { STAFF_TITLES } from "@/lib/staff-text";
 import { logout } from "@/lib/session-actions";
 import { CardAuthorizationPrompt } from "./_components/card-authorization";
+import { NoticeProvider } from "./_components/notice";
 import { DashboardNav, DashboardNavCompact, NavFallback } from "./_components/nav";
 
 function initials(name: string | undefined) {
@@ -42,7 +44,7 @@ async function UserMenu() {
           <p className="truncate text-sm font-semibold text-ink">{user?.fullName ?? "—"}</p>
           <p className="truncate text-xs text-subtle">{user?.email}</p>
           <span className="mt-2 inline-block rounded-full bg-sakura-100 px-2 py-0.5 text-[11px] font-semibold text-kinko capitalize">
-            {user?.userType ?? "individual"} account
+            {STAFF_TITLES[user?.role ?? "customer"] ?? `${user?.userType ?? "individual"} account`}
           </span>
         </div>
         <form action={logout}>
@@ -60,12 +62,12 @@ async function UserMenu() {
 
 async function SideNav() {
   const user = await getSessionUser();
-  return <DashboardNav isBusiness={user?.userType === "business"} isAdmin={user?.role === "admin"} />;
+  return <DashboardNav isBusiness={user?.userType === "business"} role={user?.role} />;
 }
 
 async function TopNav() {
   const user = await getSessionUser();
-  return <DashboardNavCompact isBusiness={user?.userType === "business"} isAdmin={user?.role === "admin"} />;
+  return <DashboardNavCompact isBusiness={user?.userType === "business"} role={user?.role} />;
 }
 
 export default function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
@@ -113,7 +115,9 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-5 pb-12 lg:-mt-4 lg:px-8">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-5 pb-12 lg:-mt-4 lg:px-8">
+          <NoticeProvider>{children}</NoticeProvider>
+        </main>
       </div>
       <CardAuthorizationPrompt />
     </div>

@@ -68,6 +68,10 @@ export async function authFetch<T>(path: string, init?: RequestInit): Promise<T>
 
   // Server Components can't delete cookies; the route handler does it.
   if (res.status === 401) redirect("/auth/logout?expired=1");
-  if (!res.ok) throw await toApiError(res);
+  if (!res.ok) {
+    const error = await toApiError(res);
+    if (error.code === "access_blocked") redirect("/auth/logout?blocked=1");
+    throw error;
+  }
   return res.json() as Promise<T>;
 }

@@ -17,9 +17,11 @@ class AccountRepository
   end
 
   def self.credit_limit(record)
-    return record.overdraft_limit_cents unless record.kind == "credit_card"
-
-    CreditCard.find_by!(ledger_account_id: record.id).limit_cents
+    case record.kind
+    when "credit_card" then CreditCard.find_by!(ledger_account_id: record.id).limit_cents
+    when "loan" then Loan.find_by!(ledger_account_id: record.id).principal_cents
+    else record.overdraft_limit_cents
+    end
   end
   private_class_method :credit_limit
 

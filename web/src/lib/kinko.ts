@@ -1,10 +1,11 @@
 import "server-only";
 import { authFetch, publicFetch } from "./api";
+import type { Role } from "./session";
 import type { CreditTerms, InstallmentPlan } from "./credit-text";
 
 export type LoginResponse = {
   token: string;
-  user: { id: number; email: string; full_name: string; user_type: "individual" | "business"; role: "customer" | "admin" };
+  user: { id: number; email: string; full_name: string; user_type: "individual" | "business"; role: Role };
 };
 
 export type Balance = {

@@ -1,6 +1,23 @@
 module Credit
   # A customer asks for a card; a person at Kinko decides.
   class Applications
+    # Checked limits, or an error the API can return.
+    def self.parse_limits!(card_limit_cents, overdraft_limit_cents, card_required: false)
+      limits = { card_limit_cents: parse_limit(card_limit_cents, "card_limit_cents"),
+                 overdraft_limit_cents: parse_limit(overdraft_limit_cents, "overdraft_limit_cents") }
+      return limits unless card_required && limits[:card_limit_cents].zero?
+
+      raise Payments::InvalidParams.new("card_limit_cents must be greater than 0", param: "card_limit_cents")
+    end
+
+    def self.parse_limit(raw, param)
+      cents = raw.is_a?(Integer) ? raw : Integer(raw.to_s, 10, exception: false)
+      return cents if Terms::CARD_LIMITS.include?(cents)
+
+      raise Payments::InvalidParams.new("#{param} must be one of #{Terms::CARD_LIMITS.join(', ')}", param: param)
+    end
+    private_class_method :parse_limit
+
     def apply(user:, due_day:)
       raise AlreadyHasCard if user.credit_card
       raise Payments::AccountBlocked if user.primary_account.blocked?
@@ -11,9 +28,8 @@ module Credit
     end
 
     def approve(application:, admin:, card_limit_cents:, overdraft_limit_cents:, reason: nil)
-      card_limit = parse_limit(card_limit_cents, "card_limit_cents")
-      overdraft_limit = parse_limit(overdraft_limit_cents, "overdraft_limit_cents")
-      raise Payments::InvalidParams.new("card_limit_cents must be greater than 0", param: "card_limit_cents") if card_limit.zero?
+      limits = self.class.parse_limits!(card_limit_cents, overdraft_limit_cents, card_required: true)
+      card_limit, overdraft_limit = limits.values_at(:card_limit_cents, :overdraft_limit_cents)
 
       decide(application, admin, "approved", reason, card_limit_cents: card_limit, overdraft_limit_cents: overdraft_limit) do
         checking = application.user.primary_account
@@ -37,15 +53,18 @@ module Credit
       raise OwnApplication if card.user.id == admin.id
       raise Payments::InvalidParams.new("reason is required", param: "reason") if reason.blank?
 
-      card_limit = parse_limit(card_limit_cents, "card_limit_cents")
-      overdraft_limit = parse_limit(overdraft_limit_cents, "overdraft_limit_cents")
-      card.with_ledger_lock do
-        before = { card_limit_cents: card.limit_cents, overdraft_limit_cents: card.checking_account.overdraft_limit_cents }
-        card.update!(limit_cents: card_limit)
-        card.checking_account.update!(overdraft_limit_cents: overdraft_limit)
-        AdminAuditEvent.record!(admin: admin, action: "credit_limits.change", subject: card, details: {
-          before: before, after: { card_limit_cents: card_limit, overdraft_limit_cents: overdraft_limit }, reason: reason
-        })
+      limits = self.class.parse_limits!(card_limit_cents, overdraft_limit_cents)
+      card_limit, overdraft_limit = limits.values_at(:card_limit_cents, :overdraft_limit_cents)
+      CreditCard.transaction do
+        Staff::Decision.lock_client!(card.user)
+        card.with_ledger_lock do
+          before = { card_limit_cents: card.limit_cents, overdraft_limit_cents: card.checking_account.overdraft_limit_cents }
+          card.update!(limit_cents: card_limit)
+          card.checking_account.update!(overdraft_limit_cents: overdraft_limit)
+          AdminAuditEvent.record!(admin: admin, action: "credit_limits.change", subject: card, details: {
+            before: before, after: { card_limit_cents: card_limit, overdraft_limit_cents: overdraft_limit }, reason: reason
+          })
+        end
       end
       Notifier.call(card.user, "credit_limits_changed")
       card
@@ -53,11 +72,15 @@ module Credit
 
     private
 
-    # The application row is locked: two admins can't decide twice.
+    # The client is locked first, like in every decision about them, so nobody
+    # else decides on limits that are about to change. Then the application row:
+    # two admins can't decide twice.
     def decide(application, admin, status, reason, **limits)
       raise OwnApplication if application.user_id == admin.id
 
-      application.with_lock do
+      CreditApplication.transaction do
+        Staff::Decision.lock_client!(application.user)
+        application.lock!
         raise AlreadyDecided unless application.pending?
 
         details = ScoreAccount.new.call(account: application.user.primary_account)
@@ -69,13 +92,6 @@ module Credit
       end
       Notifier.call(application.user, "credit_application_#{status}")
       application
-    end
-
-    def parse_limit(raw, param)
-      cents = raw.is_a?(Integer) ? raw : Integer(raw.to_s, 10, exception: false)
-      return cents if Terms::CARD_LIMITS.include?(cents)
-
-      raise Payments::InvalidParams.new("#{param} must be one of #{Terms::CARD_LIMITS.join(', ')}", param: param)
     end
   end
 end

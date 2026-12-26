@@ -6,14 +6,19 @@ import type { ComponentType } from "react";
 import {
   CardIcon,
   ChartIcon,
+  ClockIcon,
   CodeIcon,
   DepositIcon,
+  EyeIcon,
   HomeIcon,
   QrIcon,
   StatementIcon,
   StoreIcon,
   SwapIcon,
+  UsersIcon,
+  WalletIcon,
 } from "@/components/line-icons";
+import type { Role } from "@/lib/session";
 
 type NavLink = { href: string; label: string; icon: ComponentType<{ className?: string }> };
 
@@ -24,6 +29,22 @@ const LINKS: NavLink[] = [
   { href: "/dashboard/pay", label: "Pay", icon: QrIcon },
   { href: "/dashboard/deposit", label: "Deposit", icon: DepositIcon },
   { href: "/dashboard/card", label: "Card & overdraft", icon: CardIcon },
+  { href: "/dashboard/loans", label: "Loans", icon: WalletIcon },
+];
+
+const ACCOUNT_MANAGER_LINKS: NavLink[] = [
+  { href: "/dashboard/portfolio", label: "My portfolio", icon: ChartIcon },
+  { href: "/dashboard/portfolio/clients", label: "My clients", icon: UsersIcon },
+  { href: "/dashboard/portfolio/collections", label: "Collections", icon: ClockIcon },
+];
+
+const GENERAL_MANAGER_LINKS: NavLink[] = [
+  { href: "/dashboard/management", label: "Bank overview", icon: ChartIcon },
+  { href: "/dashboard/management/approvals", label: "Approvals", icon: StatementIcon },
+  { href: "/dashboard/management/team", label: "Team", icon: UsersIcon },
+  { href: "/dashboard/management/clients", label: "Clients", icon: UsersIcon },
+  { href: "/dashboard/portfolio/collections", label: "Collections", icon: ClockIcon },
+  { href: "/dashboard/management/activity", label: "Access & activity", icon: EyeIcon },
 ];
 
 const ADMIN_LINKS: NavLink[] = [{ href: "/dashboard/admin", label: "Credit requests", icon: ChartIcon }];
@@ -34,8 +55,11 @@ const BUSINESS_LINKS: NavLink[] = [
   { href: "/dashboard/merchant/developers", label: "API & webhooks", icon: CodeIcon },
 ];
 
+/** Links that are also the start of another link's path. */
+const EXACT = ["/dashboard", "/dashboard/merchant", "/dashboard/portfolio", "/dashboard/management"];
+
 function isActive(pathname: string, href: string) {
-  if (href === "/dashboard" || href === "/dashboard/merchant") return pathname === href;
+  if (EXACT.includes(href)) return pathname === href;
   return pathname.startsWith(href);
 }
 
@@ -63,7 +87,15 @@ function Item({ link, pathname, compact }: { link: NavLink; pathname: string; co
   );
 }
 
-type NavProps = { isBusiness?: boolean; isAdmin?: boolean };
+type NavProps = { isBusiness?: boolean; role?: Role };
+
+/** The employee's own section, above what every customer has. Rails checks the role again on every request. */
+function staffSection(role: Role | undefined): { title: string; links: NavLink[] } | null {
+  if (role === "account_manager") return { title: "Account manager", links: ACCOUNT_MANAGER_LINKS };
+  if (role === "general_manager") return { title: "General manager", links: [...GENERAL_MANAGER_LINKS, ...ADMIN_LINKS] };
+  if (role === "admin") return { title: "Admin", links: ADMIN_LINKS };
+  return null;
+}
 
 function Heading({ children }: { children: string }) {
   return <p className="mt-5 mb-1 px-3.5 text-[11px] font-bold tracking-[0.14em] text-subtle uppercase">{children}</p>;
@@ -84,10 +116,20 @@ export function NavFallback({ compact = false }: { compact?: boolean }) {
 }
 
 /** Desktop sidebar navigation. */
-export function DashboardNav({ isBusiness = false, isAdmin = false }: NavProps) {
+export function DashboardNav({ isBusiness = false, role }: NavProps) {
   const pathname = usePathname();
+  const staff = staffSection(role);
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
+      {staff && (
+        <>
+          <Heading>{staff.title}</Heading>
+          {staff.links.map((l) => (
+            <Item key={l.href} link={l} pathname={pathname} />
+          ))}
+          <Heading>My account</Heading>
+        </>
+      )}
       {LINKS.map((l) => (
         <Item key={l.href} link={l} pathname={pathname} />
       ))}
@@ -99,22 +141,14 @@ export function DashboardNav({ isBusiness = false, isAdmin = false }: NavProps) 
           ))}
         </>
       )}
-      {isAdmin && (
-        <>
-          <Heading>Admin</Heading>
-          {ADMIN_LINKS.map((l) => (
-            <Item key={l.href} link={l} pathname={pathname} />
-          ))}
-        </>
-      )}
     </nav>
   );
 }
 
 /** Mobile: the same links as a horizontal, scrollable pill bar. */
-export function DashboardNavCompact({ isBusiness = false, isAdmin = false }: NavProps) {
+export function DashboardNavCompact({ isBusiness = false, role }: NavProps) {
   const pathname = usePathname();
-  const links = [...LINKS, ...(isBusiness ? BUSINESS_LINKS : []), ...(isAdmin ? ADMIN_LINKS : [])];
+  const links = [...(staffSection(role)?.links ?? []), ...LINKS, ...(isBusiness ? BUSINESS_LINKS : [])];
   return (
     <nav aria-label="Main" className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
       {links.map((l) => (

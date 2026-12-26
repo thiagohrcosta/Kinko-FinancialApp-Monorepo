@@ -39,6 +39,8 @@ module MerchantAuthenticatable
                                     "Invalid or revoked API key")
       end
 
+      return render_access_blocked if @current_api_key.user.access_blocked?
+
       @current_api_key.touch_last_used!
       @current_user = @current_api_key.user
     else

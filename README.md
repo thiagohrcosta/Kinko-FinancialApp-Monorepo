@@ -64,6 +64,18 @@ Demo logins (after `docker compose up`; the password for both is `password123`):
 
 ---
 
+## Staff workspaces
+
+The people who run the bank have their own areas. **General managers** see everything: cash, deposits, risk, the contracts
+each manager closes, and who can log in. **Account managers** work a portfolio: they decide cards and loans up to $10,000 per
+client, collect what is late, and can only *ask* for a login to be blocked.
+
+![Bank overview of a general manager: cash, deposits, risk, what needs attention and contracts per account manager](docs/screenshots/staff/general-manager-overview.png)
+
+Who can do what, how lending works and what each number means: [`docs/staff-roles.md`](docs/staff-roles.md).
+
+---
+
 ## Kinko Payments: the payment gateway
 
 Kinko started as a digital wallet: users deposit with a card (Stripe), transfer to each other and see a statement.

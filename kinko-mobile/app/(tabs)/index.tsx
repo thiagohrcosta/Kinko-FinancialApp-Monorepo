@@ -1,97 +1,55 @@
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import Header from '../components/header';
-import BalanceCard from '../components/cards/balance-card';
-import HomeGraphicChart from '@/components/dashboards/insight-chart';
-import InsightCard from '../components/cards/insight-card';
-import { useCallback, useEffect, useState } from 'react';
-import getUserBalance from '@/services/get-user-balance';
-import { useAuth } from '@/context/auth-context';
-import { useBalanceWebSocket } from '@/hooks/use-balance-websocket';
 import { useRouter } from 'expo-router';
-import formatCurrency from '@/app/utils/currency-formatter';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+
+import BalanceCard from '@/components/balance-card';
+import InsightChart from '@/components/dashboards/insight-chart';
+import Header from '@/components/header';
+import { LoadState, Message } from '@/components/ui/form';
+import { useAuth } from '@/context/auth-context';
+import { useFocusedData } from '@/hooks/use-focused-data';
+import { useLiveUpdates } from '@/hooks/use-live-updates';
+import { getUserBalance } from '@/services/get-user-balance';
+import { money } from '@/utils/money';
 
 export default function HomeScreen() {
   const router = useRouter();
   const { token, user } = useAuth();
-  const [balance, setBalanceState] = useState<{
-    available: number
-    income: number
-    expenses: number
-  } | null>(null)
-
-  const [loading, setLoading] = useState(true)
-
-  const fetchBalance = useCallback(async () => {
-    try {
-      const response = await getUserBalance()
-
-      setBalanceState({
-        available: Number(response.balance),
-        income: response.income,
-        expenses: response.expenses
-      })
-    } catch (error) {
-      console.log("Erro ao buscar balance", error)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const handleBalanceUpdate = useCallback((notification: {
-    type: string;
-    account_uuid: string;
-    amount_cents: number;
-    timestamp: string;
-  }) => {
-    if (notification.type === 'balance_updated') {
-      console.log('Balance updated via WebSocket, refetching...');
-      fetchBalance();
-    }
-  }, [fetchBalance]);
-
-  useBalanceWebSocket(token, handleBalanceUpdate);
-
-  useEffect(() => {
-    fetchBalance()
-  }, [fetchBalance])
+  const { data: balance, error, reload } = useFocusedData(getUserBalance);
+  useLiveUpdates(token, reload);
 
   return (
     <View style={{ flex: 1 }}>
       <Header />
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.welcomeContainer}>
-          <Text style={styles.welcomeText}>Welcome back {user?.full_name || 'User'}</Text>
+          <Text style={styles.welcomeText}>Welcome back{user ? `, ${user.full_name}` : ''}</Text>
         </View>
-        {balance && (
-          <View style={styles.availableCard}>
-            <Text style={styles.availableLabel}>Balance</Text>
-            <Text style={styles.availableValue}>{formatCurrency(balance.available)}</Text>
+        {balance === null ? (
+          <View style={styles.state}>
+            <LoadState error={error} onRetry={reload} />
           </View>
+        ) : (
+          <>
+            {error !== null ? (
+              <View style={styles.state}>
+                <Message kind="error">{error}</Message>
+              </View>
+            ) : null}
+            <View style={styles.availableCard}>
+              <Text style={styles.availableLabel}>Balance</Text>
+              <Text style={styles.availableValue}>{money(balance.balance_cents)}</Text>
+            </View>
+            <View style={styles.balanceContainer}>
+              <BalanceCard kind="Income" amount={balance.income} />
+              <BalanceCard kind="Expenses" amount={balance.expenses} />
+            </View>
+            <Text style={styles.periodText}>Income and expenses: last 30 days</Text>
+          </>
         )}
-        {balance && (
-          <View style={styles.balanceContainer}>
-            <BalanceCard
-              kind="Income"
-              balance={balance?.income}
-              loading={loading}
-            />
-            <BalanceCard
-              kind="Expenses"
-              balance={balance?.expenses}
-              loading={loading}
-            />
-          </View>
-        )}
-        {balance && <Text style={styles.periodText}>Income and expenses: last 30 days</Text>}
-        <HomeGraphicChart />
-        <InsightCard />
+        <InsightChart />
 
-        {/* View Statement Button */}
-        <TouchableOpacity
-          style={styles.statementButton}
-          onPress={() => router.push('/(tabs)/transactions')}
-        >
+        <TouchableOpacity accessibilityRole="button" style={styles.statementButton} onPress={() => router.push('/(tabs)/transactions')}>
           <MaterialIcons name="receipt-long" size={20} color="#fff" />
           <Text style={styles.statementButtonText}>View Financial Statement</Text>
           <MaterialIcons name="chevron-right" size={20} color="#fff" />
@@ -108,6 +66,10 @@ const styles = StyleSheet.create({
     marginTop: 20,
     flex: 1,
     paddingBottom: 20,
+  },
+  state: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
   welcomeContainer: {
     alignItems: 'flex-start',
@@ -173,4 +135,4 @@ const styles = StyleSheet.create({
   bottomPadding: {
     height: 20,
   },
-})
+});

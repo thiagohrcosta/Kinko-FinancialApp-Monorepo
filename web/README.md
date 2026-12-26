@@ -29,7 +29,12 @@ The browser never talks to Rails directly. Next.js acts as a **BFF (backend-for-
 | `/dashboard/card` | Kinko credit card and overdraft: request, limits, invoices, early payment, automatic debit, due day, costs |
 | `/dashboard/merchant/card` | The store's card settings: maximum installments, with or without interest |
 | `/dashboard/admin` | Admins only: credit requests with the 24-month score, decisions and limits (Rails answers 404 to everyone else) |
+| `/dashboard/loans` | Ask for a loan, read and accept an offer, pay installments |
+| `/dashboard/portfolio` | Account managers: their clients, requests, follow-ups and collections |
+| `/dashboard/management` | General managers: the bank in numbers, approvals, team, clients, blocked logins and activity |
 | `/pay/<code>` | Hosted checkout: Kinko account, or Kinko credit card confirmed in the customer's Kinko session |
+
+What each staff role can do is in [`docs/staff-roles.md`](../docs/staff-roles.md).
 
 Dates and times are shown in **UTC** to match how the backend buckets months (see `src/lib/format.ts`).
 
@@ -64,9 +69,14 @@ the API (`http://backend:3000` inside Docker).
 
 Checks (same as CI): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
+`npm test` runs Vitest and fails below 100% coverage of the areas listed in `vitest.config.mts`. Pages are rendered with a
+fake of the Rails API at the network level (`test/api.ts`), so the tests also prove which addresses are called and with
+what. When you work on an area that is not in the list, test it and add it; never remove one.
+
 With Docker, from the monorepo root: `docker compose up` (web on `:3001`, backend on `:3000`).
 
-Seed users (`bin/rails db:seed` in the backend) use the password `password123`, e.g. `admin@kinko.com`.
+Seed users (`bin/rails db:seed` in the backend) use the password `password123`, e.g. `admin@kinko.com`. Staff: `general.manager@kinko.com`
+and `ana.manager@kinko.com` (development only).
 `bin/rails runner create_user_with_transactions.rb` creates `test_with_balance@kinko.com` with sample entries.
 
 ## Visual identity

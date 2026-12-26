@@ -83,26 +83,4 @@ class Api::V1::Webhooks::StripeController < ApplicationController
     Rails.logger.error(e.backtrace.first(10).join("\n"))
     raise # Re-raise para ver no log
   end
-
-  def handle_charge_success(charge)
-    # Suporta tanto objetos Stripe quanto Hashes do JSON parseado
-    metadata = charge.is_a?(Hash) ? charge["metadata"] : charge.metadata
-    amount_cents = charge.is_a?(Hash) ? charge["amount"] : charge.amount
-
-    # Acessa account_uuid - [] funciona em Hash e Stripe::StripeObject
-    account_uuid = metadata["account_uuid"] if metadata
-
-    Rails.logger.info("Processing charge.succeeded: uuid=#{account_uuid}, amount=#{amount_cents}")
-
-    return if account_uuid.blank?
-
-    service = Payments::DepositService.new(
-      account_repository: AccountRepository
-    )
-
-    service.call(
-      account_uuid: account_uuid,
-      amount_cents: amount_cents
-    )
-  end
 end

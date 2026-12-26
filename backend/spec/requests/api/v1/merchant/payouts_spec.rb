@@ -213,4 +213,11 @@ RSpec.describe "Api::V1::Merchant::Payouts", type: :request do
     expect(Payout.count).to eq(0)
     expect(WebhookDelivery.count).to eq(0)
   end
+
+  it "refuses while the merchant's account is blocked" do
+    fund(merchant, 100_00)
+    merchant.primary_account.block!("debt")
+    payout
+    expect(error_code).to eq("account_blocked")
+  end
 end

@@ -21,6 +21,11 @@ module Credit
       ReleaseBlocks.new.call(account: account)
     end
 
+    # What the next money to enter would pay before it is the customer's to use.
+    def due_cents(account:)
+      [ -account.balance_cents, 0 ].max + invoices_due(account, account.credit_card).sum(&:outstanding_cents)
+    end
+
     private
 
     def invoices_due(account, card)

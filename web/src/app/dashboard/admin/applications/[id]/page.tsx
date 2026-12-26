@@ -20,6 +20,7 @@ const POINTS: Record<string, [string, number]> = {
 
 const PENALTIES: Record<string, string> = {
   overdue_invoices: "Overdue invoices",
+  late_loan_installments: "Late loan installments",
   negative_balance: "Negative balance",
   blocked: "Blocked account",
 };

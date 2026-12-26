@@ -36,10 +36,12 @@ RSpec.describe "API reference (docs/openapi.yaml)", type: :request do
   it "lists every error code the API can return" do
     # NotPayable is only a base class: every error raised is one of its subclasses.
     # CreditError covers the customer and admin endpoints, which aren't in this reference.
-    raised = Payments::PaymentError.descendants - [ Payments::NotPayable, Credit::CreditError ] - Credit::CreditError.descendants
+    # StaffError covers Kinko's own employees, who don't use this reference either.
+    internal = [ Credit::CreditError, Staff::StaffError ].flat_map { |base| [ base, *base.descendants ] }
+    raised = Payments::PaymentError.descendants - [ Payments::NotPayable ] - internal
     codes = raised.map(&:code) +
             %w[parameter_missing validation_failed resource_missing authentication_required invalid_token
-               invalid_api_key business_account_required session_required invalid_payment_code]
+               invalid_api_key access_blocked business_account_required session_required invalid_payment_code]
     enum = document.dig("components", "schemas", "ErrorCode", "enum")
 
     expect(enum).to match_array(codes.uniq)

@@ -15,6 +15,7 @@ RSpec.describe "Api::V1::Accounts", type: :request do
       expect(response).to have_http_status(:ok)
       json = JSON.parse(response.body)
       expect(json["balance"]).to eq("70.0")
+      expect(json.values_at("balance_cents", "available_cents")).to eq([ 70_00, 70_00 ])
       expect(json["income"]).to eq(100.0)
       expect(json["expenses"]).to eq(30.0)
       expect(json["account_uuid"]).to eq(account.uuid)
@@ -74,6 +75,47 @@ RSpec.describe "Api::V1::Accounts", type: :request do
       get "/api/v1/accounts/transactions", params: { month: "2026-13" }, headers: headers
 
       expect(response).to have_http_status(:bad_request)
+    end
+  end
+
+  describe "the account itself" do
+    it "opens another account, and shows only the owner's" do
+      post "/api/v1/accounts", headers: headers
+      expect(response).to have_http_status(:created)
+      uuid = JSON.parse(response.body)["uuid"]
+      get "/api/v1/accounts/#{uuid}", headers: headers
+      expect(JSON.parse(response.body)).to eq("uuid" => uuid, "balance" => 0, "status" => "active")
+      get "/api/v1/accounts/#{create(:user).primary_account.uuid}", headers: headers
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "names the other side of a movement without a description" do
+      bob = create(:user, full_name: "Bob")
+      create(:ledger_entry_record, account_record: account, amount_cents: 5_00, transaction_id: "t1")
+      create(:ledger_entry_record, account_record: bob.primary_account, amount_cents: 5_00, entry_type: "debit", transaction_id: "t1")
+      get "/api/v1/accounts/transactions", headers: headers
+      expect(JSON.parse(response.body).sole["description"]).to eq("Received from Bob")
+    end
+  end
+
+  describe "GET /api/v1/accounts/insights" do
+    it "adds up each day of the range, 7 days unless a known one is asked for" do
+      create(:ledger_entry_record, account_record: account, amount_cents: 80_00)
+      create(:ledger_entry_record, account_record: account, amount_cents: 30_00, entry_type: "debit", created_at: 10.days.ago)
+      get "/api/v1/accounts/insights", params: { range: 99 }, headers: headers
+      week = JSON.parse(response.body)
+      expect(week).to include("range" => "7D", "expenses" => [ 0.0 ] * 7)
+      expect(week["income"].last).to eq(80.0)
+      get "/api/v1/accounts/insights", params: { range: 14 }, headers: headers
+      expect(JSON.parse(response.body)["expenses"].sum).to eq(30.0)
+    end
+
+    it "answers 404 without an account" do
+      allow_any_instance_of(User).to receive(:primary_account).and_return(nil)
+      %w[insights balance transactions].each do |path|
+        get "/api/v1/accounts/#{path}", headers: headers
+        expect(response).to have_http_status(:not_found)
+      end
     end
   end
 end

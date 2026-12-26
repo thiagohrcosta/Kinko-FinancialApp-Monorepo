@@ -91,3 +91,6 @@ export function ordinal(n: number) {
   const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
   return `${n}${suffix}`;
 }
+
+/** For `parameter_invalid` in the loan forms: Rails names API fields and cents there. */
+export const LOAN_FIELDS_INVALID = "Check the amount and the months: they must be inside the limits shown.";

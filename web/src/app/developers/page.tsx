@@ -56,6 +56,7 @@ const ERROR_CODES: [string, number, string][] = [
   ["validation_failed", 422, "The object is invalid; details lists every message"],
   ["authentication_required", 401, "No Authorization header"],
   ["invalid_api_key", 401, "Unknown or revoked API key"],
+  ["access_blocked", 403, "Kinko blocked the login that owns this key or session"],
   ["business_account_required", 403, "Only business accounts can use the merchant API"],
   ["session_required", 403, "Dashboard-only endpoint called with an API key"],
   ["resource_missing", 404, "Not found, another merchant's, or the other mode's"],
