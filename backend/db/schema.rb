@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -31,7 +31,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.index ["user_id"], name: "index_access_block_requests_on_user_id"
     t.index ["user_id"], name: "index_access_block_requests_one_pending", unique: true, where: "((status)::text = 'pending'::text)"
     t.check_constraint "(status::text = 'pending'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL)", name: "access_block_requests_decided"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying]::text[])", name: "access_block_requests_status_valid"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'approved'::character varying::text, 'rejected'::character varying::text])", name: "access_block_requests_status_valid"
   end
 
   create_table "accounts", force: :cascade do |t|
@@ -48,7 +48,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.index ["user_id"], name: "index_accounts_on_user_id"
     t.index ["uuid"], name: "index_accounts_on_uuid", unique: true
     t.check_constraint "(status::text = 'blocked'::text) = (blocked_at IS NOT NULL AND blocked_reason IS NOT NULL)", name: "accounts_blocked_has_reason"
-    t.check_constraint "kind::text = ANY (ARRAY['checking'::character varying, 'credit_card'::character varying, 'loan'::character varying, 'system'::character varying, 'revenue'::character varying]::text[])", name: "accounts_kind_valid"
+    t.check_constraint "kind::text = ANY (ARRAY['checking'::character varying::text, 'credit_card'::character varying::text, 'loan'::character varying::text, 'system'::character varying::text, 'revenue'::character varying::text])", name: "accounts_kind_valid"
     t.check_constraint "overdraft_limit_cents = 0 OR kind::text = 'checking'::text", name: "accounts_overdraft_only_checking"
     t.check_constraint "overdraft_limit_cents = ANY (ARRAY[0::bigint, 100000::bigint, 200000::bigint, 400000::bigint, 500000::bigint, 1000000::bigint, 2000000::bigint])", name: "accounts_overdraft_limit_valid"
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'blocked'::character varying]::text[])", name: "accounts_status_valid"
@@ -98,7 +98,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.index ["author_id"], name: "index_client_interactions_on_author_id"
     t.index ["client_id"], name: "index_client_interactions_on_client_id"
     t.index ["follow_up_on"], name: "index_client_interactions_open_follow_ups", where: "((follow_up_on IS NOT NULL) AND (follow_up_done_at IS NULL))"
-    t.check_constraint "kind::text = ANY (ARRAY['note'::character varying, 'call'::character varying, 'email'::character varying, 'meeting'::character varying, 'collection'::character varying]::text[])", name: "client_interactions_kind_valid"
+    t.check_constraint "kind::text = ANY (ARRAY['note'::character varying::text, 'call'::character varying::text, 'email'::character varying::text, 'meeting'::character varying::text, 'collection'::character varying::text])", name: "client_interactions_kind_valid"
     t.check_constraint "promised_cents IS NULL OR promised_cents > 0 AND kind::text = 'collection'::text", name: "client_interactions_promise_valid"
   end
 
@@ -126,6 +126,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.index ["public_id"], name: "index_credit_applications_on_public_id", unique: true
     t.index ["user_id"], name: "index_credit_applications_on_user_id"
     t.index ["user_id"], name: "index_credit_applications_one_pending", unique: true, where: "((status)::text = 'pending'::text)"
+    t.check_constraint "(escalated_at IS NULL) = (escalated_by_id IS NULL) AND (escalated_at IS NULL) = (proposed_card_limit_cents IS NULL) AND (escalated_at IS NULL) = (proposed_overdraft_limit_cents IS NULL)", name: "credit_applications_escalation_complete"
     t.check_constraint "(status::text = 'pending'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL)", name: "credit_applications_decided"
     t.check_constraint "due_day = ANY (ARRAY[5, 10, 15, 20, 25])", name: "credit_applications_due_day_valid"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'approved'::character varying, 'declined'::character varying]::text[])", name: "credit_applications_status_valid"
@@ -258,6 +259,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.index ["due_on"], name: "index_loan_installments_unpaid_by_due_date", where: "(paid_at IS NULL)"
     t.index ["loan_id", "number"], name: "index_loan_installments_on_loan_id_and_number", unique: true
     t.check_constraint "(paid_at IS NULL) = (transaction_id IS NULL) AND (paid_at IS NULL) = (interest_paid_cents IS NULL) AND (paid_at IS NULL) = (late_charges_cents IS NULL)", name: "loan_installments_paid_complete"
+    t.check_constraint "interest_paid_cents >= 0 AND late_charges_cents >= 0", name: "loan_installments_paid_amounts_valid"
+    t.check_constraint "number > 0", name: "loan_installments_number_positive"
     t.check_constraint "principal_cents > 0 AND interest_cents >= 0", name: "loan_installments_amounts_valid"
   end
 
@@ -281,16 +284,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["checking_account_id"], name: "index_loans_on_checking_account_id"
-    t.index ["checking_account_id"], name: "index_loans_one_open_proposal", unique: true, where: "((status)::text = ANY ((ARRAY['requested'::character varying, 'pending_approval'::character varying, 'offered'::character varying])::text[]))"
+    t.index ["checking_account_id"], name: "index_loans_one_open_proposal", unique: true, where: "((status)::text = ANY (ARRAY[('requested'::character varying)::text, ('pending_approval'::character varying)::text, ('offered'::character varying)::text]))"
     t.index ["decided_by_id"], name: "index_loans_on_decided_by_id"
     t.index ["ledger_account_id"], name: "index_loans_on_ledger_account_id", unique: true
     t.index ["manager_id"], name: "index_loans_on_manager_id"
     t.index ["public_id"], name: "index_loans_on_public_id", unique: true
-    t.check_constraint "(status::text = ANY (ARRAY['active'::character varying, 'paid'::character varying]::text[])) = (ledger_account_id IS NOT NULL AND activated_at IS NOT NULL)", name: "loans_active_has_ledger_account"
-    t.check_constraint "kind::text = ANY (ARRAY['personal'::character varying, 'financing'::character varying]::text[])", name: "loans_kind_valid"
+    t.check_constraint "(status::text = 'paid'::text) = (paid_at IS NOT NULL)", name: "loans_paid_has_date"
+    t.check_constraint "(status::text = ANY (ARRAY['active'::character varying::text, 'paid'::character varying::text])) = (ledger_account_id IS NOT NULL AND activated_at IS NOT NULL)", name: "loans_active_has_ledger_account"
+    t.check_constraint "kind::text = ANY (ARRAY['personal'::character varying::text, 'financing'::character varying::text])", name: "loans_kind_valid"
     t.check_constraint "principal_cents > 0 AND months >= 1 AND months <= 60 AND monthly_rate_bps >= 0", name: "loans_terms_valid"
     t.check_constraint "status::text <> 'offered'::text OR offer_expires_at IS NOT NULL", name: "loans_offer_expires"
-    t.check_constraint "status::text = ANY (ARRAY['requested'::character varying, 'pending_approval'::character varying, 'offered'::character varying, 'active'::character varying, 'paid'::character varying, 'declined'::character varying, 'refused'::character varying, 'expired'::character varying]::text[])", name: "loans_status_valid"
+    t.check_constraint "status::text = ANY (ARRAY['requested'::character varying::text, 'pending_approval'::character varying::text, 'offered'::character varying::text, 'active'::character varying::text, 'paid'::character varying::text, 'declined'::character varying::text, 'refused'::character varying::text, 'expired'::character varying::text])", name: "loans_status_valid"
   end
 
   create_table "merchant_api_keys", force: :cascade do |t|
@@ -612,7 +616,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_130000) do
     t.check_constraint "(access_blocked_at IS NULL) = (access_blocked_reason IS NULL)", name: "users_access_block_has_reason"
     t.check_constraint "account_manager_id <> id", name: "users_not_own_account_manager"
     t.check_constraint "card_max_installments >= 0 AND card_max_installments <= 12", name: "users_card_max_installments_valid"
-    t.check_constraint "role::text = ANY (ARRAY['customer'::character varying, 'admin'::character varying, 'account_manager'::character varying, 'general_manager'::character varying]::text[])", name: "users_role_valid"
+    t.check_constraint "role::text = ANY (ARRAY['customer'::character varying::text, 'admin'::character varying::text, 'account_manager'::character varying::text, 'general_manager'::character varying::text])", name: "users_role_valid"
   end
 
   create_table "webhook_deliveries", force: :cascade do |t|

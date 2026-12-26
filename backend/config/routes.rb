@@ -68,11 +68,13 @@ Rails.application.routes.draw do
 
       # Customer side of loans: ask, read an offer, accept, pay.
       resources :loans, only: [ :index, :show, :create, :update ] do
-        member do
-          post :accept
-          post :refuse
-          post :pay_off
-          post "installments/:number/pay", action: :pay_installment
+        scope module: :loans do
+          resource :acceptance, only: [ :create ]
+          resource :refusal, only: [ :create ]
+          resource :payoff, only: [ :create ]
+          resources :installments, only: [], param: :number do
+            resource :payment, only: [ :create ]
+          end
         end
       end
 
@@ -81,23 +83,21 @@ Rails.application.routes.draw do
         resource :overview, only: [ :show ]
         resource :collections, only: [ :show ]
         resources :clients, only: [ :index, :show ] do
-          member do
-            patch :limits
-            post "application/approve", action: :approve_application
-            post "application/decline", action: :decline_application
-            post "interactions", action: :add_interaction
-            post "access_block_requests", action: :request_access_block
+          resource :limits, only: [ :update ]
+          resource :application, only: [] do
+            resource :approval, only: [ :create ], controller: "application_approvals"
+            resource :decline, only: [ :create ], controller: "application_declines"
           end
+          resources :interactions, only: [ :create ]
+          resources :access_block_requests, only: [ :create ]
           resources :loans, only: [ :create ]
         end
         resources :interactions, only: [] do
-          member { post :complete }
+          resource :completion, only: [ :create ], controller: "interaction_completions"
         end
         resources :loans, only: [] do
-          member do
-            post :approve
-            post :decline
-          end
+          resource :approval, only: [ :create ], controller: "loan_approvals"
+          resource :decline, only: [ :create ], controller: "loan_declines"
         end
       end
 
@@ -106,10 +106,12 @@ Rails.application.routes.draw do
         resource :overview, only: [ :show ]
         resource :approvals, only: [ :show ]
         resources :staff, only: [ :index, :create, :destroy ], controller: "staff"
-        post "assignments", to: "staff#assign"
+        resources :assignments, only: [ :create ]
         resources :access_blocks, only: [ :index, :create, :destroy ]
-        post "access_block_requests/:id/approve", to: "access_blocks#approve"
-        post "access_block_requests/:id/reject", to: "access_blocks#reject"
+        resources :access_block_requests, only: [] do
+          resource :approval, only: [ :create ], controller: "access_block_approvals"
+          resource :rejection, only: [ :create ], controller: "access_block_rejections"
+        end
         get "activity", to: "activities#index"
       end
 

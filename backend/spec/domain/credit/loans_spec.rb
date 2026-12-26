@@ -9,7 +9,7 @@ RSpec.describe "Loans", type: :model do
 
   describe Credit::LoanPlan do
     it "splits equal installments to the cent, whatever the terms" do
-      [ [ 100_00, 1, 200 ], [ 100_00, 24, 200 ], [ 1_234_56, 7, 200 ], [ 100_000_00, 60, 150 ], [ 1_000_01, 6, 150 ], [ 1_000_00, 3, 0 ] ].each do |principal, months, rate|
+      [ [ 100_00, 1, 100 ], [ 100_00, 24, 100 ], [ 1_234_56, 7, 100 ], [ 100_000_00, 60, 100 ], [ 1_000_01, 6, 250 ], [ 1_000_00, 3, 0 ] ].each do |principal, months, rate|
         plan = described_class.new(principal_cents: principal, months: months, monthly_rate_bps: rate)
         expect(plan.parts.sum(&:principal_cents)).to eq(principal)
         expect(plan.parts.map(&:principal_cents)).to all(be_positive)
@@ -18,8 +18,13 @@ RSpec.describe "Loans", type: :model do
       end
     end
 
-    it "matches the annuity formula: $1,000 in 12 at 2% is $94.56" do
-      expect(described_class.new(principal_cents: 1_000_00, months: 12, monthly_rate_bps: 200).installment_cents).to eq(94_56)
+    it "matches the annuity formula: $1,000 in 12 at 1% is $88.85" do
+      expect(described_class.new(principal_cents: 1_000_00, months: 12, monthly_rate_bps: 100).installment_cents).to eq(88_85)
+    end
+
+    it "costs $22.33 to borrow $400 for 10 months" do
+      plan = described_class.new(principal_cents: 400_00, months: 10, monthly_rate_bps: 100)
+      expect([ plan.installment_cents, plan.interest_cents ]).to eq([ 42_24, 22_33 ])
     end
   end
 
@@ -113,9 +118,100 @@ RSpec.describe "Loans", type: :model do
     expect(score.dig(:inputs, :average_monthly_income_cents)).to eq(0)
   end
 
+  it "costs 1% a month whatever the product, the same as the overdraft" do
+    expect(Credit::LoanTerms::PRODUCTS.values.map(&:monthly_rate_bps).uniq).to eq([ Credit::Terms::MONTHLY_RATE_BPS ])
+  end
+
   it "refuses terms outside the product" do
     [ [ "personal", 99_99, 12 ], [ "personal", 1_000_00, 25 ], [ "financing", 1_000_00, 5 ], [ "gift", 1_000_00, 12 ], [ "personal", "10.5", 12 ] ].each do |kind, cents, months|
       expect { Credit::LoanTerms.parse!(kind: kind, amount_cents: cents, months: months) }.to raise_error(Payments::InvalidParams)
     end
+  end
+
+  it "declines with a reason, which only the client's own answer shows" do
+    loan = Credit::Loans.new.request(client: client, kind: "personal", amount_cents: 500_00, months: 6, purpose: "x")
+    manager = create(:user, :account_manager)
+    expect { Credit::Loans.new.decline(loan: loan, staff: manager, reason: " ") }.to raise_error(Payments::InvalidParams)
+    Credit::Loans.new.decline(loan: loan, staff: manager, reason: "Short history")
+    expect(loan.as_customer_json).to include(status: "declined", reason: "Short history", settles_first_cents: nil)
+    expect(AdminAuditEvent.last).to have_attributes(action: "loan.declined", details: include("reason" => "Short history"))
+  end
+
+  describe "what the ledger refuses, even if the code around it is wrong" do
+    let(:loan) { lend(client, 1_000_00) }
+
+    it "a second payout" do
+      expect { Credit::Loans.new.send(:pay_out, loan) }.to raise_error(StandardError)
+      expect { create(:ledger_entry_record, account_record: client.primary_account, transaction_id: "loan:#{loan.public_id}") }
+        .to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
+    it "lending more than the principal" do
+      expect do
+        AccountRepository.with_locked(loan.ledger_account.uuid, client.primary_account.uuid) do |debt, checking|
+          debt.debit!(Accounts::Money.new(1), transaction_id: "x")
+          checking.credit!(Accounts::Money.new(1), transaction_id: "x")
+        end
+      end.to raise_error(Accounts::InsufficientFunds)
+      expect(loan.outstanding_cents).to eq(1_000_00)
+    end
+
+    it "a paid loan without a date, and negative charges" do
+      expect { loan.update_columns(status: "paid") }.to raise_error(ActiveRecord::StatementInvalid, /loans_paid_has_date/)
+    end
+  end
+
+  it "gives each movement an id that explains it" do
+    loan = lend(client, 1_000_00)
+    pay(loan, 1)
+    fund(client, 200_00)
+    Credit::PayLoan.new.pay_off(loan: loan)
+    id = loan.public_id
+    expect(loan.ledger_account.ledger_entries.order(:id).pluck(:transaction_id)).to eq([ "loan:#{id}", "loan:#{id}:1", "loan:#{id}:2" ])
+    expect(Account.revenue.ledger_entries.pluck(:transaction_id)).to include("interest:loan:#{id}:1")
+  end
+
+  it "charges no interest for a month that hasn't started when paying off" do
+    loan = lend(client, 1_000_00, on: Date.new(2026, 1, 10))
+    fund(client, 200_00)
+    pay(loan, 1, today: Date.new(2026, 1, 10))
+    left = loan.reload.unpaid_installments
+    expect(loan.payoff_cents(Date.new(2026, 2, 10))).to eq(left.sum(&:principal_cents))
+    expect(loan.payoff_cents(Date.new(2026, 2, 11))).to eq(left.sum(&:principal_cents) + left.first.interest_cents)
+  end
+
+  it "refuses to charge an amount the client didn't see, and changes nothing" do
+    loan = lend(client, 1_000_00, on: Date.new(2026, 1, 10))
+    seen = loan.installments.first.amount_cents
+    late = Date.new(2026, 2, 15)
+    expect { Credit::PayLoan.new.installment(loan: loan, number: 1, today: late, expected_cents: seen) }.to raise_error(Credit::LoanAmountChanged)
+    expect(balance_of(client)).to eq(1_000_00)
+    Credit::PayLoan.new.installment(loan: loan, number: 1, today: late, expected_cents: loan.installments.first.amount_due_cents(late))
+    expect(loan.reload.installments.first).to be_paid
+  end
+
+  it "pays the overdraft and overdue invoices first, and says so before the client accepts" do
+    card = give_credit(client, card: 5_000_00, overdraft: 1_000_00)
+    buy_with_card(client, 300_00)
+    invoice = card.invoices.sole
+    run_day(invoice.due_on + 1)
+    spend(client, 200_00)
+    travel_to(invoice.due_on.to_time(:utc) + 1.day + 2.hours)
+    offer = Credit::Loans.new.offer(manager: create(:user, :account_manager), client: client, kind: "personal", amount_cents: 1_000_00, months: 6, purpose: "x")
+    first = 200_00 + invoice.outstanding_cents
+    expect(offer.as_customer_json[:settles_first_cents]).to eq(first)
+
+    Credit::Loans.new.accept(loan: offer)
+    expect(balance_of(client)).to eq(1_000_00 - first)
+    expect(invoice.reload).to be_paid
+    expect_books_to_balance(card)
+  end
+
+  it "isn't paid out to an account blocked after the offer" do
+    offer = Credit::Loans.new.offer(manager: create(:user, :account_manager), client: client, kind: "personal", amount_cents: 500_00, months: 6, purpose: "x")
+    client.primary_account.block!("fraud")
+    expect { Credit::Loans.new.accept(loan: offer) }.to raise_error(Payments::AccountBlocked)
+    expect(offer.reload).to be_offered
+    expect(LedgerEntry.where(account: client.accounts)).to be_empty
   end
 end

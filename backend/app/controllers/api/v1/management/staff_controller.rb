@@ -28,13 +28,6 @@ module Api
           ::Staff::Team.new.dismiss(user: user, by: current_user)
           render json: { id: user.id, name: user.full_name, role: user.role }
         end
-
-        # POST /api/v1/management/assignments { client_ids: [], manager_id: id or null }
-        def assign
-          manager = User.find(params[:manager_id]) if params[:manager_id].present?
-          clients = ::Staff::Team.new.assign(client_ids: params.require(:client_ids), manager: manager, by: current_user)
-          render json: { assigned: clients.size, manager_id: manager&.id }
-        end
       end
     end
   end

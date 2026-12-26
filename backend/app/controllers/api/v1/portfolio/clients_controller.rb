@@ -24,48 +24,9 @@ module Api
 
         # GET /api/v1/portfolio/clients/:id
         def show
-          client = find_client
+          client = find_client(params[:id])
           AdminAuditEvent.record!(admin: current_user, action: "client.view", subject: client)
-          render json: Staff::ClientProfile.new(client, viewer: current_user).as_json
-        end
-
-        # PATCH /api/v1/portfolio/clients/:id/limits { card_limit_cents, overdraft_limit_cents, reason }
-        def limits
-          card = find_client.credit_card || raise(::Credit::NoCreditCard)
-          ::Credit::ManagerDecisions.new.change_limits(
-            card: card, staff: current_user, card_limit_cents: params.require(:card_limit_cents),
-            overdraft_limit_cents: params.require(:overdraft_limit_cents), reason: Staff::Decision.reason!(params[:reason])
-          )
-          render_profile
-        end
-
-        # POST /api/v1/portfolio/clients/:id/application/approve
-        # Above the account manager's authority it becomes a proposal (escalated).
-        def approve_application
-          ::Credit::ManagerDecisions.new.approve_application(
-            application: pending_application, staff: current_user, card_limit_cents: params.require(:card_limit_cents),
-            overdraft_limit_cents: params.require(:overdraft_limit_cents), reason: params[:reason]
-          )
-          render_profile
-        end
-
-        # POST /api/v1/portfolio/clients/:id/application/decline { reason }
-        def decline_application
-          ::Credit::ManagerDecisions.new.decline_application(application: pending_application, staff: current_user, reason: Staff::Decision.reason!(params[:reason]))
-          render_profile
-        end
-
-        # POST /api/v1/portfolio/clients/:id/interactions { kind, body, follow_up_on?, promised_cents? }
-        def add_interaction
-          interaction = find_client.client_interactions.create!(author: current_user, **interaction_params)
-          render json: interaction.as_staff_json, status: :created
-        end
-
-        # POST /api/v1/portfolio/clients/:id/access_block_requests { reason }
-        # A request only: Management::AccessBlocksController is what blocks.
-        def request_access_block
-          request = Staff::AccessControl.new.request_block(client: find_client, by: current_user, reason: params[:reason])
-          render json: request.as_staff_json, status: :created
+          render_profile(client)
         end
 
         private
@@ -94,25 +55,6 @@ module Api
             manager: client.account_manager && { id: client.account_manager_id, name: client.account_manager.full_name },
             balance_cents: money.deposits_cents - money.overdraft_cents, credit_cents: money.credit_cents,
             overdue_cents: late&.amount_cents || 0, days_late: late&.days_late || 0, client_since: client.created_at.iso8601 }
-        end
-
-        def pending_application
-          find_client.credit_applications.find_by!(status: "pending")
-        end
-
-        def render_profile
-          render json: Staff::ClientProfile.new(find_client, viewer: current_user).as_json
-        end
-
-        def interaction_params
-          { kind: params.require(:kind), body: params.require(:body), follow_up_on: parse_date(params[:follow_up_on]),
-            promised_cents: params[:promised_cents].presence }
-        end
-
-        def parse_date(raw)
-          raw.present? ? Date.iso8601(raw.to_s) : nil
-        rescue Date::Error
-          raise Payments::InvalidParams.new("follow_up_on must be a date (YYYY-MM-DD)", param: "follow_up_on")
         end
       end
     end

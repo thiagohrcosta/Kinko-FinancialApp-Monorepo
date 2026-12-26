@@ -52,9 +52,9 @@ RSpec.describe "An account manager's clients", type: :request do
     travel 2.days
     as(manager, :get, "portfolio/overview")
     expect(json.dig("work", "follow_ups").sole).to include("client_name" => "Dan Debtor", "promised_cents" => 200_00)
-    as(create(:user, :account_manager), :post, "portfolio/interactions/#{id}/complete")
+    as(create(:user, :account_manager), :post, "portfolio/interactions/#{id}/completion")
     expect(response).to have_http_status(:not_found)
-    as(manager, :post, "portfolio/interactions/#{id}/complete")
+    as(manager, :post, "portfolio/interactions/#{id}/completion")
     expect(json["follow_up_done_at"]).to be_present
   end
 
@@ -77,5 +77,44 @@ RSpec.describe "An account manager's clients", type: :request do
     expect(json["opportunities"].map { |o| o["client_name"] }).to eq([ "Ana Client" ])
     expect(json).to include("clients" => 2, "credit_cents" => 1_000_00, "deposits_cents" => 1_900_00)
     expect(json["performance"]).to include("contracts" => 1, "loan_volume_cents" => 1_000_00)
+  end
+
+  it "filters by login, card and manager" do
+    general = create(:user, :general_manager)
+    orphan = create(:user, full_name: "Zoe Orphan")
+    give_credit(client)
+    debtor.update!(access_blocked_at: Time.current, access_blocked_reason: "x")
+    as(manager, :get, "portfolio/clients", filter: "blocked")
+    expect(names).to eq([ "Dan Debtor" ])
+    as(manager, :get, "portfolio/clients", filter: "no_card")
+    expect(names).to eq([ "Dan Debtor" ])
+    as(general, :get, "portfolio/clients", filter: "unassigned", q: "Zoe")
+    expect(names).to eq([ orphan.full_name ])
+    as(general, :get, "portfolio/clients", manager_id: manager.id)
+    expect(names).to eq([ "Ana Client", "Dan Debtor" ])
+  end
+
+  it "counts overdue invoices and old overdrafts as late" do
+    card = give_credit(client)
+    buy_with_card(client, 300_00)
+    invoice = card.invoices.sole
+    debtor.primary_account.update!(overdraft_limit_cents: 1_000_00)
+    spend(debtor, 400_00)
+    since = Date.current
+    run_day(invoice.due_on + 1)
+
+    users = User.where(id: [ client.id, debtor.id ])
+    expect(Staff::Delinquency.new(users, today: invoice.due_on + 1)[client.id].debts.sole)
+      .to have_attributes(kind: "card_invoice", amount_cents: invoice.reload.outstanding_cents, days_late: 1)
+    expect(Staff::Delinquency.new(users, today: since + 15)[debtor.id]).to be_nil
+    expect(Staff::Delinquency.new(users, today: since + 20)[debtor.id].debts.sole).to have_attributes(kind: "overdraft", amount_cents: -debtor.primary_account.balance_cents, days_late: 5)
+  end
+
+  it "puts new requests in the manager's day, and gives a general manager no personal performance" do
+    apply_for_card(client)
+    as(manager, :get, "portfolio/overview")
+    expect(json.dig("work", "applications").sole).to include("client_id" => client.id)
+    as(create(:user, :general_manager), :get, "portfolio/overview")
+    expect(json["performance"]).to be_nil
   end
 end

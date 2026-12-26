@@ -7,20 +7,16 @@ module Credit
       def total_cents = installment.principal_cents + interest_cents + late_cents
     end
 
-    # Overdue installments and the current one in full; later ones without the
-    # interest of months that didn't happen.
+    # Interest only for the months that have started.
     def self.payoff_parts(loan, today)
-      current = nil
       loan.unpaid_installments.map do |i|
-        due_now = i.overdue?(today) || current.nil?
-        current ||= i unless i.overdue?(today)
-        Part.new(installment: i, interest_cents: due_now ? i.interest_cents : 0, late_cents: i.late_charges(today))
+        Part.new(installment: i, interest_cents: i.started?(today) ? i.interest_cents : 0, late_cents: i.late_charges(today))
       end
     end
 
     # Installments are paid in order. Paying one twice changes nothing.
-    def installment(loan:, number:, today: Date.current)
-      pay(loan) do
+    def installment(loan:, number:, today: Date.current, expected_cents: nil)
+      pay(loan, expected_cents) do
         installment = loan.installments.find { |i| i.number == number } || raise(ActiveRecord::RecordNotFound.new("", "LoanInstallment"))
         next [] if installment.paid?
         raise PayEarlierInstallmentFirst if loan.unpaid_installments.first != installment
@@ -29,13 +25,14 @@ module Credit
       end
     end
 
-    def pay_off(loan:, today: Date.current)
-      pay(loan) { self.class.payoff_parts(loan, today) }
+    def pay_off(loan:, today: Date.current, expected_cents: nil)
+      pay(loan, expected_cents) { self.class.payoff_parts(loan, today) }
     end
 
     private
 
-    def pay(loan)
+    # expected_cents: what the client agreed to pay, when a person is paying.
+    def pay(loan, expected_cents)
       loan.with_lock do
         next if loan.paid?
         raise LoanNotOpen unless loan.active?
@@ -43,6 +40,7 @@ module Credit
         loan.installments.reset
         parts = yield
         next if parts.empty?
+        raise LoanAmountChanged if expected_cents && expected_cents != parts.sum(&:total_cents)
 
         settle(loan, parts)
         loan.update!(status: "paid", paid_at: Time.current) if loan.unpaid_installments.empty?
@@ -51,7 +49,7 @@ module Credit
     end
 
     def settle(loan, parts)
-      id = SecureRandom.uuid
+      id = "loan:#{loan.public_id}:#{parts.first.installment.number}"
       principal = parts.sum { |p| p.installment.principal_cents }
       charges = parts.sum { |p| p.interest_cents + p.late_cents }
       uuids = [ loan.checking_account.uuid, loan.ledger_account.uuid, Account.revenue.uuid ]

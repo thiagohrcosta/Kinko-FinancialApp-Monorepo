@@ -23,20 +23,9 @@ module Api
           render json: user_json(service.unblock(user: User.find(params[:id]), by: current_user, reason: params[:reason]))
         end
 
-        # POST /api/v1/management/access_block_requests/:id/approve { reason? }
-        def approve
-          render json: service.approve(request: find_request, by: current_user, reason: params[:reason]).as_staff_json
-        end
-
-        # POST /api/v1/management/access_block_requests/:id/reject { reason }
-        def reject
-          render json: service.reject(request: find_request, by: current_user, reason: params[:reason]).as_staff_json
-        end
-
         private
 
         def service = Staff::AccessControl.new
-        def find_request = AccessBlockRequest.find_by!(public_id: params[:id])
 
         def user_json(user)
           { id: user.id, name: user.display_name, role: user.role, blocked: user.access_blocked?,

@@ -99,4 +99,17 @@ RSpec.describe "Card purchases and refunds" do
       expect(card.debt_cents).to eq(60_00)
     end
   end
+
+  it "refunds an invoice that is already closed, and closes the debt" do
+    buyer = create(:user)
+    merchant = create(:user, :business)
+    card = give_credit(buyer)
+    charge = buy_with_card(buyer, 300_00, merchant: merchant)
+    fund(merchant, 100_00)
+    invoice = card.invoices.sole
+    run_day(invoice.closes_on)
+    Payments::CreateRefund.new.call(payment_request: charge, amount_cents: nil)
+    expect(invoice.reload).to be_paid
+    expect_books_to_balance(card)
+  end
 end

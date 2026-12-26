@@ -55,13 +55,16 @@ module Credit
 
       limits = self.class.parse_limits!(card_limit_cents, overdraft_limit_cents)
       card_limit, overdraft_limit = limits.values_at(:card_limit_cents, :overdraft_limit_cents)
-      card.with_ledger_lock do
-        before = { card_limit_cents: card.limit_cents, overdraft_limit_cents: card.checking_account.overdraft_limit_cents }
-        card.update!(limit_cents: card_limit)
-        card.checking_account.update!(overdraft_limit_cents: overdraft_limit)
-        AdminAuditEvent.record!(admin: admin, action: "credit_limits.change", subject: card, details: {
-          before: before, after: { card_limit_cents: card_limit, overdraft_limit_cents: overdraft_limit }, reason: reason
-        })
+      CreditCard.transaction do
+        Staff::Decision.lock_client!(card.user)
+        card.with_ledger_lock do
+          before = { card_limit_cents: card.limit_cents, overdraft_limit_cents: card.checking_account.overdraft_limit_cents }
+          card.update!(limit_cents: card_limit)
+          card.checking_account.update!(overdraft_limit_cents: overdraft_limit)
+          AdminAuditEvent.record!(admin: admin, action: "credit_limits.change", subject: card, details: {
+            before: before, after: { card_limit_cents: card_limit, overdraft_limit_cents: overdraft_limit }, reason: reason
+          })
+        end
       end
       Notifier.call(card.user, "credit_limits_changed")
       card
@@ -69,11 +72,15 @@ module Credit
 
     private
 
-    # The application row is locked: two admins can't decide twice.
+    # The client is locked first, like in every decision about them, so nobody
+    # else decides on limits that are about to change. Then the application row:
+    # two admins can't decide twice.
     def decide(application, admin, status, reason, **limits)
       raise OwnApplication if application.user_id == admin.id
 
-      application.with_lock do
+      CreditApplication.transaction do
+        Staff::Decision.lock_client!(application.user)
+        application.lock!
         raise AlreadyDecided unless application.pending?
 
         details = ScoreAccount.new.call(account: application.user.primary_account)

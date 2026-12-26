@@ -100,6 +100,12 @@ module Credit
     def self.default_message = "There is already a loan request or offer waiting for an answer"
   end
 
+  class LoanAmountChanged < CreditError
+    self.code = "loan_amount_changed"
+    self.http_status = :conflict
+    def self.default_message = "The amount changed since you opened this page. Check it and confirm again."
+  end
+
   class PayEarlierInstallmentFirst < CreditError
     self.code = "earlier_installment_unpaid"
     def self.default_message = "Pay the earlier installments first"

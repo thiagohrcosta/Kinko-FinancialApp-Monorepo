@@ -51,11 +51,12 @@ module Credit
 
     # Pays the loan out, once: a repeated click gets the same loan back.
     def accept(loan:, autopay: false, today: Date.current)
-      loan.with_lock do
+      Loan.transaction do
+        Staff::Decision.lock_client!(loan.client)
+        loan.lock!
         next if loan.active? || loan.paid?
         raise LoanNotOpen unless loan.offered?
         raise LoanOfferExpired if loan.lapsed?
-        raise Payments::AccountBlocked if loan.checking_account.blocked?
 
         ledger_account = Account.create!(user: loan.client, kind: "loan")
         loan.update!(status: "active", ledger_account: ledger_account, activated_at: Time.current, autopay: autopay)
@@ -110,11 +111,15 @@ module Credit
       loan
     end
 
+    # The debt can't go past the principal: it is the credit limit of the loan's
+    # account (AccountRepository). The id repeats, so the ledger refuses a second payout.
     def pay_out(loan)
-      id = SecureRandom.uuid
+      id = "loan:#{loan.public_id}"
       amount = Ledger.money(loan.principal_cents)
       AccountRepository.with_locked(loan.ledger_account.uuid, loan.checking_account.uuid) do |debt, checking|
-        debt.debit!(amount, transaction_id: id, description: "Loan paid out", allow_negative: true)
+        raise Payments::AccountBlocked if checking.blocked?
+
+        debt.debit!(amount, transaction_id: id, description: "Loan paid out")
         checking.credit!(amount, transaction_id: id, description: loan.kind == "financing" ? "Kinko financing" : "Kinko loan")
       end
     end

@@ -5,6 +5,8 @@ class LoanInstallment < ApplicationRecord
   def paid? = paid_at.present?
   def amount_cents = principal_cents + interest_cents
   def overdue?(today = Date.current) = !paid? && due_on < today
+  # Its month runs from the due date of the installment before it.
+  def started?(today = Date.current) = number == 1 || loan.installments[number - 2].due_on < today
   def days_late(today = Date.current) = overdue?(today) ? (today - due_on).to_i : 0
 
   # The same terms as an invoice: 2% once, then 1% a month by the day, only on

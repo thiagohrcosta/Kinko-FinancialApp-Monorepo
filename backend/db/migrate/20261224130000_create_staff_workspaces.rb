@@ -68,8 +68,9 @@ class CreateStaffWorkspaces < ActiveRecord::Migration[8.1]
   end
 
   def down
-    if select_value("SELECT 1 FROM accounts WHERE kind = 'loan' LIMIT 1") || select_value("SELECT 1 FROM users WHERE role LIKE '%_manager' LIMIT 1")
-      raise ActiveRecord::IrreversibleMigration, "There are loans in the ledger or staff users: they would be lost"
+    if [ "accounts WHERE kind = 'loan'", "users WHERE role LIKE '%_manager' OR access_blocked_at IS NOT NULL", "loans", "client_interactions", "access_block_requests" ]
+       .any? { |rows| select_value("SELECT 1 FROM #{rows} LIMIT 1") }
+      raise ActiveRecord::IrreversibleMigration, "There are loans, staff users, blocked logins or contacts: they would be lost"
     end
 
     %i[loan_installments loans client_interactions access_block_requests].each { |table| drop_table table }

@@ -32,7 +32,11 @@ module ManagerAuthenticatable
     current_user.general_manager? ? User.clients : User.clients.where(account_manager_id: current_user.id)
   end
 
-  def find_client(id = params[:id]) = visible_clients.find(id)
+  def find_client(id = params[:client_id]) = visible_clients.find(id)
+
+  def render_profile(client)
+    render json: Staff::ClientProfile.new(client, viewer: current_user).as_json
+  end
 
   def period_days
     days = params.fetch(:days, 30).to_i

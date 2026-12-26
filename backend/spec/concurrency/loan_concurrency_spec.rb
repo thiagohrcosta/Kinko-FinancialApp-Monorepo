@@ -71,4 +71,44 @@ RSpec.describe "Concurrent loans and staff decisions", type: :model do
     expect(results).to contain_exactly("approved", Staff::RequestAlreadyDecided)
     expect(client.reload.session_version).to eq(1)
   end
+
+  it "can't go over the authority while an offer is being accepted" do
+    loan = offered(6_000_00)
+    race(-> { Credit::Loans.new.accept(loan: Loan.find(loan.id)).status },
+         -> { Credit::Loans.new.offer(manager: manager, client: User.find(client.id), kind: "personal", amount_cents: 6_000_00, months: 12, purpose: "x") })
+    expect(Loan.where(status: %w[offered active]).sum(:principal_cents)).to eq(6_000_00)
+    expect(loan.reload).to be_active
+  end
+
+  it "doesn't let an account manager restore the limits a general manager is lowering" do
+    card = give_credit(client, card: 20_000_00)
+    stale = CreditCard.find(card.id).tap { |c| [ c.limit_cents, c.checking_account.overdraft_limit_cents, c.user ] }
+    lower = { card_limit_cents: 1_000_00, overdraft_limit_cents: 0, reason: "Risk" }
+    Credit::ManagerDecisions.new.change_limits(card: card, staff: general, **lower)
+
+    expect { Credit::ManagerDecisions.new.change_limits(card: stale, staff: manager, **lower, card_limit_cents: 20_000_00) }
+      .to raise_error(Credit::AboveAuthority)
+    expect(card.reload.limit_cents).to eq(1_000_00)
+  end
+
+  it "makes an offer wait for a decision of the credit back office, and count it" do
+    application = Credit::Applications.new.apply(user: client, due_day: 10)
+    decided = Concurrent::Event.new
+    commit = Concurrent::Event.new
+    admin = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        CreditApplication.transaction do
+          Credit::Applications.new.approve(application: CreditApplication.find(application.id), admin: general, card_limit_cents: 5_000_00, overdraft_limit_cents: 0)
+          decided.set
+          commit.wait(5)
+        end
+      end
+    end
+    decided.wait(5)
+    offer = Thread.new { ActiveRecord::Base.connection_pool.with_connection { Credit::Loans.new.offer(manager: manager, client: User.find(client.id), kind: "personal", amount_cents: 6_000_00, months: 12, purpose: "x").status } }
+    expect(offer.join(0.3)).to be_nil
+    commit.set
+    admin.join
+    expect(offer.value).to eq("pending_approval")
+  end
 end

@@ -10,6 +10,7 @@ module Staff
         raise NotACustomer unless user.role == "customer"
 
         user.update!(role: "account_manager", account_manager: nil)
+        {}
       end
     end
 
@@ -55,13 +56,13 @@ module Staff
       AdminAuditEvent.record!(admin: by, action: "client.assigned", subject: client, details: { from: previous, to: manager&.id })
     end
 
+    # The block makes the change and returns the details for the audit log.
     def change(user, by, action)
       raise NotAllowed unless by.general_manager?
 
       User.transaction do
         user.lock!("FOR NO KEY UPDATE")
-        details = yield
-        AdminAuditEvent.record!(admin: by, action: action, subject: user, details: details.is_a?(Hash) ? details : {})
+        AdminAuditEvent.record!(admin: by, action: action, subject: user, details: yield)
       end
       user
     end

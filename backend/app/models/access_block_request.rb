@@ -1,19 +1,14 @@
 # An account manager asks for a client's login to be blocked; a general manager
 # decides (see Staff::AccessControl). It never touches the bank account.
 class AccessBlockRequest < ApplicationRecord
-  STATUSES = %w[pending approved rejected].freeze
+  enum :status, %w[pending approved rejected].index_by(&:itself), validate: true
 
   belongs_to :user
   belongs_to :requested_by, class_name: "User"
   belongs_to :decided_by, class_name: "User", optional: true
 
-  validates :status, inclusion: { in: STATUSES }
   validates :reason, presence: true, length: { maximum: 500 }
   validates :decision_reason, length: { maximum: 500 }
-
-  scope :pending, -> { where(status: "pending") }
-
-  def pending? = status == "pending"
 
   def as_staff_json
     { id: public_id, status: status, reason: reason, client: { id: user_id, name: user.display_name },

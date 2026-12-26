@@ -69,7 +69,7 @@ module Staff
     def permissions
       general = @viewer.general_manager?
       { decide_application: pending_application.present? && (general || !pending_application.escalated?), change_limits: @card.present?,
-        offer_loan: !general && !@account.blocked? && loans.none? { |l| Loan::OPEN_PROPOSALS.include?(l.status) && !l.lapsed? },
+        offer_loan: !general && !@account.blocked? && loans.none?(&:open_proposal?),
         block_access: general && !@client.access_blocked?, unblock_access: general && @client.access_blocked?,
         request_access_block: !general && !@client.access_blocked? && @client.access_block_requests.pending.none? }
     end

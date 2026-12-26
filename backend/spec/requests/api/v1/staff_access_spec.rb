@@ -12,10 +12,10 @@ RSpec.describe "Staff access matrix", type: :request do
   let(:portfolio) do
     id = client.id
     [ [ :get, "portfolio/overview" ], [ :get, "portfolio/clients" ], [ :get, "portfolio/clients/#{id}" ], [ :get, "portfolio/collections" ],
-      [ :patch, "portfolio/clients/#{id}/limits" ], [ :post, "portfolio/clients/#{id}/application/approve" ],
+      [ :patch, "portfolio/clients/#{id}/limits" ], [ :put, "portfolio/clients/#{id}/limits" ], [ :post, "portfolio/clients/#{id}/application/approval" ],
       [ :post, "portfolio/clients/#{id}/application/decline" ], [ :post, "portfolio/clients/#{id}/interactions" ],
       [ :post, "portfolio/clients/#{id}/access_block_requests" ], [ :post, "portfolio/clients/#{id}/loans" ],
-      [ :post, "portfolio/interactions/1/complete" ], [ :post, "portfolio/loans/#{loan.public_id}/approve" ],
+      [ :post, "portfolio/interactions/1/completion" ], [ :post, "portfolio/loans/#{loan.public_id}/approval" ],
       [ :post, "portfolio/loans/#{loan.public_id}/decline" ] ]
   end
 
@@ -23,7 +23,7 @@ RSpec.describe "Staff access matrix", type: :request do
     [ [ :get, "management/overview" ], [ :get, "management/approvals" ], [ :get, "management/staff" ], [ :post, "management/staff" ],
       [ :delete, "management/staff/#{manager.id}" ], [ :post, "management/assignments" ], [ :get, "management/access_blocks" ],
       [ :post, "management/access_blocks" ], [ :delete, "management/access_blocks/#{client.id}" ], [ :get, "management/activity" ],
-      [ :post, "management/access_block_requests/1/approve" ], [ :post, "management/access_block_requests/1/reject" ] ]
+      [ :post, "management/access_block_requests/1/approval" ], [ :post, "management/access_block_requests/1/rejection" ] ]
   end
 
   it "lists every staff route" do

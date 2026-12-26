@@ -194,4 +194,16 @@ RSpec.describe "Api::V1::Merchant::PaymentRequests", type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
     end
   end
+
+  it "filters by a final status, and reads interest_free_installments as text" do
+    paid = create(:payment_request, merchant: merchant, status: "paid", paid_at: Time.current, payment_method: "balance", payer_account: create(:user).primary_account)
+    get "/api/v1/merchant/payment_requests", params: { status: "paid" }, headers: headers
+    expect(json["data"].map { |c| c["id"] }).to eq([ paid.public_id ])
+    { "true" => true, "false" => false }.each do |text, value|
+      charge = Payments::CreatePaymentRequest.new.call(merchant: merchant, amount_cents: 10_00, description: "x", interest_free_installments: text).payment_request
+      expect(charge.interest_free_installments).to be(value)
+    end
+    expect { Payments::CreatePaymentRequest.new.call(merchant: merchant, amount_cents: 10_00, description: "x", interest_free_installments: "maybe") }
+      .to raise_error(Payments::InvalidParams)
+  end
 end

@@ -37,9 +37,7 @@ module Api
 
         expenses = recent.where(entry_type: :debit).sum(:amount_cents)
         income = recent.where(entry_type: :credit).sum(:amount_cents)
-        balance = account.ledger_entries.sum(
-          "CASE WHEN entry_type = 'credit' THEN amount_cents ELSE -amount_cents END"
-        )
+        balance = account.balance_cents
 
         overdraft_limit = account.blocked? ? 0 : account.overdraft_limit_cents
 

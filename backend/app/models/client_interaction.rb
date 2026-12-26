@@ -4,12 +4,14 @@
 class ClientInteraction < ApplicationRecord
   KINDS = %w[note call email meeting collection].freeze
 
+  MAX_PROMISED_CENTS = 100_000_000_00
+
   belongs_to :client, class_name: "User"
   belongs_to :author, class_name: "User"
 
   validates :kind, inclusion: { in: KINDS }
   validates :body, presence: true, length: { maximum: 2000 }
-  validates :promised_cents, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
+  validates :promised_cents, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: MAX_PROMISED_CENTS }, allow_nil: true
   validate :promise_only_in_collections
   validate :follow_up_not_in_the_past, on: :create
 

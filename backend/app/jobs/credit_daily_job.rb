@@ -11,7 +11,7 @@ class CreditDailyJob < ApplicationJob
 
     CreditCard.find_each { |card| guard(card, failures) { Credit::RunCardCycle.new.call(card: card, today: today) } }
     Loan.lapsed.update_all(status: "expired", updated_at: Time.current)
-    Loan.where(status: "active", autopay: true).find_each do |loan|
+    Loan.active.where(autopay: true).find_each do |loan|
       guard(loan, failures) { Credit::RunLoanCycle.new.call(loan: loan, today: today) }
     end
     accounts_with_credit.find_each do |account|

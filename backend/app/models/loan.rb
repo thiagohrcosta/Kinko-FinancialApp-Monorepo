@@ -10,6 +10,8 @@ class Loan < ApplicationRecord
   OPEN_PROPOSALS = %w[requested pending_approval offered].freeze
   STATUSES = (OPEN_PROPOSALS + %w[active paid declined refused expired]).freeze
 
+  enum :status, STATUSES.index_by(&:itself), validate: true
+
   belongs_to :checking_account, class_name: "Account", inverse_of: :loans
   belongs_to :ledger_account, class_name: "Account", optional: true
   belongs_to :manager, class_name: "User", optional: true
@@ -17,17 +19,15 @@ class Loan < ApplicationRecord
   has_many :installments, -> { order(:number) }, class_name: "LoanInstallment", dependent: :restrict_with_exception, inverse_of: :loan
 
   validates :kind, inclusion: { in: ->(_) { Credit::LoanTerms::PRODUCTS.keys } }
-  validates :status, inclusion: { in: STATUSES }
   validates :purpose, presence: true, length: { maximum: 140 }
   validates :decision_reason, length: { maximum: 500 }
 
   scope :of, ->(user) { joins(:checking_account).where(accounts: { user_id: user }) }
-  scope :lapsed, -> { where(status: "offered", offer_expires_at: ..Time.current) }
-  scope :awaiting_client, -> { where(status: "offered").where("loans.offer_expires_at > ?", Time.current) }
-
-  STATUSES.each { |s| define_method(:"#{s}?") { status == s } }
+  scope :lapsed, -> { offered.where(offer_expires_at: ..Time.current) }
+  scope :awaiting_client, -> { offered.where("loans.offer_expires_at > ?", Time.current) }
 
   def client = checking_account.user
+  def open_proposal? = OPEN_PROPOSALS.include?(status) && !lapsed?
 
   # Derived from the ledger. Interest is not debt until its installment is paid.
   def outstanding_cents = ledger_account ? -ledger_account.balance_cents : 0
@@ -42,6 +42,10 @@ class Loan < ApplicationRecord
   # Paying today: overdue and current installments in full, the rest without interest.
   def payoff_cents(today = Date.current) = Credit::PayLoan.payoff_parts(self, today).sum(&:total_cents)
 
+  # The part of the payout that goes straight to an overdraft in use and to
+  # overdue invoices: the client must know before accepting.
+  def settles_first_cents = [ Credit::SettleDebt.new.due_cents(account: checking_account), principal_cents ].min
+
   def summary_json
     { id: public_id, kind: kind, purpose: purpose, principal_cents: principal_cents, months: months,
       monthly_rate_bps: monthly_rate_bps, installment_cents: plan.installment_cents, total_cents: plan.total_cents,
@@ -55,6 +59,7 @@ class Loan < ApplicationRecord
     visible = pending_approval? ? "requested" : status
     visible = "expired" if lapsed?
     summary_json.merge(status: visible, reason: (decision_reason if declined?), payoff_cents: (payoff_cents if active?),
+                       settles_first_cents: (settles_first_cents if open_proposal?),
                        installments: installments.map(&:as_customer_json))
   end
 

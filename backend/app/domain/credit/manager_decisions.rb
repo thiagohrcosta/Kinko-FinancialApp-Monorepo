@@ -22,13 +22,20 @@ module Credit
       limits = Applications.parse_limits!(card_limit_cents, overdraft_limit_cents)
       User.transaction do
         client = Staff::Decision.lock_client!(card.user)
-        raise AboveAuthority unless staff.general_manager? || Authority.covers?(client: client, **limits)
+        # Another decision may have lowered the limits while this one waited.
+        card.reload
+        raise AboveAuthority unless staff.general_manager? || lowers?(card, limits) || Authority.covers?(client: client, **limits)
 
         Applications.new.change_limits(card: card, admin: staff, reason: reason, **limits)
       end
     end
 
     private
+
+    # Taking credit away never needs more authority.
+    def lowers?(card, limits)
+      limits[:card_limit_cents] <= card.limit_cents && limits[:overdraft_limit_cents] <= card.checking_account.overdraft_limit_cents
+    end
 
     def decide(application, staff)
       raise OwnApplication if application.user_id == staff.id

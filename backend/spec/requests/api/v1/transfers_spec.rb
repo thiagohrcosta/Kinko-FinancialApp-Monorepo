@@ -73,4 +73,13 @@ RSpec.describe "Api::V1::Transfers", type: :request do
       expect(response).to have_http_status(:not_found)
     end
   end
+
+  it "refuses a blocked account and an amount that isn't positive" do
+    post "/api/v1/transfers", params: { destination_account_uuid: bob_account.uuid, amount_cents: -5 }, headers: headers
+    expect(JSON.parse(response.body)["error"]).to eq("Invalid amount")
+    alice_account.block!("debt")
+    post "/api/v1/transfers", params: { destination_account_uuid: bob_account.uuid, amount_cents: 1_00 }, headers: headers
+    expect(JSON.parse(response.body)["error"]).to match(/blocked/)
+    expect(bob_account.ledger_entries).to be_empty
+  end
 end

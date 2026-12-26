@@ -56,7 +56,7 @@ module Staff
 
     def installments
       LoanInstallment.where(paid_at: nil, due_on: ...@today).joins(loan: :checking_account)
-                     .where(loans: { status: "active" }, accounts: { user_id: @ids }).includes(loan: :checking_account)
+                     .merge(Loan.active).where(accounts: { user_id: @ids }).includes(loan: :checking_account)
                      .group_by { |i| i.loan.checking_account.user_id }.map do |client_id, late|
         [ client_id, Debt.new(kind: "loan", amount_cents: late.sum { |i| i.amount_due_cents(@today) }, days_late: late.map { |i| i.days_late(@today) }.max) ]
       end
@@ -64,8 +64,10 @@ module Staff
 
     # The history is only read for the few accounts that are negative now.
     def overdrafts
-      negative = LedgerEntry.group(:account_id).having("SUM(CASE WHEN entry_type = 'credit' THEN amount_cents ELSE -amount_cents END) < 0")
-      Account.checking.where(user_id: @ids).where(id: negative.select(:account_id)).filter_map do |account|
+      accounts = Account.checking.where(user_id: @ids)
+      negative = accounts.joins(:ledger_entries).group(:id)
+                         .having("SUM(CASE WHEN entry_type = 'credit' THEN amount_cents ELSE -amount_cents END) < 0")
+      accounts.where(id: negative.select(:id)).filter_map do |account|
         since = Credit::BalanceHistory.new(account).negative_since(@today) or next
         days = (@today - since).to_i - Credit::Terms::OVERDRAFT_FREE_DAYS
         [ account.user_id, Debt.new(kind: "overdraft", amount_cents: -account.balance_cents, days_late: days) ]

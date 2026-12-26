@@ -8,19 +8,9 @@ module Staff
     end
     NONE = Summary.new(deposits_cents: 0, overdraft_cents: 0, card_cents: 0, loans_cents: 0)
 
-    # Each account counts by itself: money in one doesn't hide the overdraft of another.
-    PER_ACCOUNT = <<~SQL.squish.freeze
-      SELECT a.user_id, a.kind, SUM(CASE WHEN e.entry_type = 'credit' THEN e.amount_cents ELSE -e.amount_cents END) AS cents
-      FROM ledger_entries e JOIN accounts a ON a.id = e.account_id
-      WHERE a.kind IN ('checking', 'credit_card', 'loan')
-      GROUP BY a.id, a.user_id, a.kind
-    SQL
-
     def initialize(users)
-      ids = users.reorder(nil).select(:id)
       @by_user = Hash.new(NONE)
-      Account.from("(#{PER_ACCOUNT}) AS balances").where("balances.user_id IN (?)", ids)
-             .group("balances.user_id").pluck(*columns).each do |user_id, *cents|
+      Account.from(balances(users), :balances).group("balances.user_id").pluck(*columns).each do |user_id, *cents|
         @by_user[user_id] = Summary.new(**Summary.members.zip(cents.map(&:to_i)).to_h)
       end
     end
@@ -38,6 +28,13 @@ module Staff
     end
 
     private
+
+    # Each account counts by itself: money in one doesn't hide the overdraft of another.
+    def balances(users)
+      Account.where(kind: %w[checking credit_card loan], user_id: users.reorder(nil).select(:id)).joins(:ledger_entries)
+             .group(:id, :user_id, :kind)
+             .select(:user_id, :kind, "SUM(CASE WHEN entry_type = 'credit' THEN amount_cents ELSE -amount_cents END) AS cents")
+    end
 
     def columns
       [ "balances.user_id",

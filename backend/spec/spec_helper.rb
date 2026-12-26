@@ -4,6 +4,9 @@ SimpleCov.start "rails" do
   add_filter "/config/"
   add_filter "/db/"
   add_filter "/spec/"
+  # Kinko handles money: a line without a test does not merge. Only for the
+  # whole suite, so running one file still works.
+  minimum_coverage 100 if ENV["CI"]
 end
 
 RSpec.configure do |config|

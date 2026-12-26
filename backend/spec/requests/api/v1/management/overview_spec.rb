@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe "The general manager's bank", type: :request do
   let(:general) { create(:user, :general_manager) }
-  let(:closer) { create(:user, :account_manager, full_name: "Cleo Closer") }
+  let(:closer) { create(:user, :account_manager, full_name: "Clara Closer") }
   let(:idle) { create(:user, :account_manager, full_name: "Ivan Idle") }
 
   before { ensure_revenue_account }
@@ -41,7 +41,7 @@ RSpec.describe "The general manager's bank", type: :request do
 
     data = overview
     rows = data["managers"].index_by { |m| m["name"] }
-    expect(rows["Cleo Closer"]).to include("contracts" => 2, "loan_volume_cents" => 3_000_00, "card_volume_cents" => 10_000_00, "clients" => 1)
+    expect(rows["Clara Closer"]).to include("contracts" => 2, "loan_volume_cents" => 3_000_00, "card_volume_cents" => 10_000_00, "clients" => 1)
     expect(rows["Ivan Idle"]).to include("contracts" => 0, "clients" => 0, "last_contract_at" => nil)
     expect(data["people"]).to include("account_managers" => 2, "general_managers" => 1)
     expect(data["growth"]["months"].size).to eq(12)
@@ -83,6 +83,8 @@ RSpec.describe "The general manager's bank", type: :request do
     end
 
     it "assigns customers to account managers only" do
+      as(general, :post, "management/assignments", client_ids: [ create(:user).id ])
+      expect(json.dig("error", "message")).to include("manager_id is required")
       as(general, :post, "management/assignments", client_ids: [ create(:user).id ], manager_id: create(:user).id)
       expect(json.dig("error", "param")).to eq("manager_id")
       as(general, :post, "management/assignments", client_ids: [ closer.id ], manager_id: idle.id)
@@ -98,5 +100,13 @@ RSpec.describe "The general manager's bank", type: :request do
     as(general, :get, "management/activity", before: json["next_before"])
     expect(json).to include("next_before" => nil)
     expect(json["data"].sole["about"]).to include("id" => client.id)
+  end
+
+  it "lists the team, managers with their numbers and everyone else" do
+    closer
+    as(general, :get, "management/staff", days: 90)
+    expect(json).to include("days" => 90)
+    expect(json["managers"].map { |m| m["name"] }).to eq([ "Clara Closer" ])
+    expect(json["others"].map { |o| o["id"] }).to include(general.id)
   end
 end

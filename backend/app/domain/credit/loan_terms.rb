@@ -1,13 +1,14 @@
 module Credit
   # The commercial terms of loans, in one place, like Credit::Terms for the card.
+  # Every loan costs the same as the overdraft, so moving a debt into a loan never makes it dearer.
   module LoanTerms
     Product = Data.define(:monthly_rate_bps, :months, :amount_cents)
 
     PRODUCTS = {
-      # Free use, shorter and more expensive.
-      "personal" => Product.new(monthly_rate_bps: 200, months: 1..24, amount_cents: 100_00..20_000_00),
-      # For one purchase the client describes, longer and cheaper.
-      "financing" => Product.new(monthly_rate_bps: 150, months: 6..60, amount_cents: 1_000_00..100_000_00)
+      # Free use, shorter.
+      "personal" => Product.new(monthly_rate_bps: Terms::MONTHLY_RATE_BPS, months: 1..24, amount_cents: 100_00..20_000_00),
+      # For one purchase the client describes, longer.
+      "financing" => Product.new(monthly_rate_bps: Terms::MONTHLY_RATE_BPS, months: 6..60, amount_cents: 1_000_00..100_000_00)
     }.freeze
 
     OFFER_VALID_DAYS = 7

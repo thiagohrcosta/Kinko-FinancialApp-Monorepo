@@ -89,18 +89,18 @@ RSpec.describe "Blocking a login", type: :request do
       request = json["block_requests"].sole
       expect(request).to include("reason" => "Client reported a stolen phone", "requested_by" => manager.full_name)
 
-      as(manager, :post, "management/access_block_requests/#{request['id']}/approve")
+      as(manager, :post, "management/access_block_requests/#{request['id']}/approval")
       expect(response).to have_http_status(:not_found)
-      as(general, :post, "management/access_block_requests/#{request['id']}/approve")
+      as(general, :post, "management/access_block_requests/#{request['id']}/approval")
       expect(json["status"]).to eq("approved")
       expect(client.reload).to have_attributes(access_blocked?: true, access_blocked_reason: "Client reported a stolen phone")
-      as(general, :post, "management/access_block_requests/#{request['id']}/reject", reason: "late")
+      as(general, :post, "management/access_block_requests/#{request['id']}/rejection", reason: "late")
       expect(error_code).to eq("request_already_decided")
     end
 
     it "can be rejected with a reason the manager sees" do
       ask
-      as(general, :post, "management/access_block_requests/#{json['id']}/reject", reason: "Call the client first")
+      as(general, :post, "management/access_block_requests/#{json['id']}/rejection", reason: "Call the client first")
       expect(client.reload).not_to be_access_blocked
       as(manager, :get, "portfolio/clients/#{client.id}")
       expect(json.dig("access", "requests").sole).to include("status" => "rejected", "decision_reason" => "Call the client first")
@@ -115,5 +115,11 @@ RSpec.describe "Blocking a login", type: :request do
       ask
       expect(error_code).to eq("access_already_blocked")
     end
+  end
+
+  it "lists the blocked logins" do
+    block(client)
+    as(general, :get, "management/access_blocks")
+    expect(json["data"].sole).to include("id" => client.id, "blocked" => true, "reason" => "Suspected account takeover")
   end
 end
