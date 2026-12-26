@@ -11,7 +11,7 @@ Two profiles work inside the bank, each with their own area in the web app and t
 
 | | Customer | Account manager | General manager | Admin |
 | --- | :-: | :-: | :-: | :-: |
-| Own bank account, card and loans | yes | yes | yes | yes |
+| Own bank account, card and loans (web and mobile) | yes | yes | yes | yes |
 | Bank overview: cash, deposits, revenue, risk, growth | – | – | yes | – |
 | Contracts closed by each manager | – | own | all | – |
 | Clients' details, score and contact history | – | own portfolio | all | score, in credit requests |
@@ -81,18 +81,23 @@ General managers, admins and Kinko's internal user can't be blocked here, and no
 
 | | Personal loan | Financing |
 | --- | --- | --- |
-| Interest | 2% a month | 1.5% a month |
+| Interest | 1% a month, like the overdraft | 1% a month |
 | Term | 1 to 24 months | 6 to 60 months |
 | Amount | $100 to $20,000 | $1,000 to $100,000, for one purchase |
 
 - **Flow:** the client asks or the manager offers → the manager decides within their authority, or a general manager
   decides → the client sees every installment and the total → only when they accept is the money paid out.
-- **Authority:** $10,000 per client, counting *everything*: card limit + overdraft limit + what is owed on loans + open
-  offers. A large credit can't be split into small ones.
+- **Authority:** $10,000 per client, counting *everything*: card and overdraft (the limit, or the debt when it is
+  larger) + what is owed on loans + open offers. A large credit can't be split into small ones, and lowering a limit
+  below a debt doesn't make room for more. Lowering a limit never needs authority.
 - An offer is valid for 7 days, and a client has one open request or offer at a time.
 - **Late:** 2% of the installment once, plus 1% a month over its principal, charged by the day.
 - Installments come from the client's own money, never from the overdraft. Automatic debit is the client's choice.
-- **Paying early** removes the interest of the months that did not happen.
+- **What the client confirms is what is paid.** Paying sends the amount on the screen (`expected_cents`); if it is no
+  longer that, the answer is `409 loan_amount_changed` and nothing moves.
+- **The money pays debts first:** an overdraft in use and overdue invoices are paid from the loan. The client sees how
+  much (`settles_first_cents`) before accepting.
+- **Paying early** removes the interest of the months that have not started.
 - Every loan has its own ledger account: what is owed is its balance, never a stored number.
 
 The terms live in `backend/app/domain/credit/loan_terms.rb` and the authority in `credit/authority.rb`.
@@ -124,13 +129,13 @@ All under `/api/v1`, with the user's session token. API keys are refused.
 | --- | --- |
 | `GET portfolio/overview`, `portfolio/collections`, `portfolio/clients`, `portfolio/clients/:id` | both |
 | `PATCH portfolio/clients/:id/limits` | both |
-| `POST portfolio/clients/:id/application/approve`, `…/application/decline`, `…/interactions` | both |
+| `POST portfolio/clients/:id/application/approval`, `…/application/decline`, `…/interactions` | both |
 | `POST portfolio/clients/:id/loans`, `…/access_block_requests` | account manager |
-| `POST portfolio/loans/:id/approve`, `…/decline`, `portfolio/interactions/:id/complete` | both |
+| `POST portfolio/loans/:id/approval`, `…/decline`, `portfolio/interactions/:id/completion` | both |
 | `GET management/overview`, `management/approvals`, `management/activity` | general manager |
 | `GET`, `POST`, `DELETE management/staff`; `POST management/assignments` | general manager |
-| `GET`, `POST`, `DELETE management/access_blocks`; `POST management/access_block_requests/:id/approve`, `…/reject` | general manager |
-| `GET`, `POST loans`; `GET`, `PATCH loans/:id`; `POST loans/:id/accept`, `…/refuse`, `…/pay_off`, `…/installments/:number/pay` | the client |
+| `GET`, `POST`, `DELETE management/access_blocks`; `POST management/access_block_requests/:id/approval`, `…/rejection` | general manager |
+| `GET`, `POST loans`; `GET`, `PATCH loans/:id`; `POST loans/:id/acceptance`, `…/refusal`, `…/payoff`, `…/installments/:number/payment` | the client |
 
 ## Setting it up
 
@@ -163,6 +168,5 @@ Most of these are vendor guides and job pages, not standards.
 ## Not included
 
 - Targets and commission per manager, cost and efficiency ratios: Kinko does not record goals or expenses.
-- Loans in the mobile app. The app does show the blocked-login message.
 - Renegotiating a debt into a new loan; managers record promises to pay.
 - The overview reads the ledger every time it opens. With a very large ledger it will need summaries per day.
